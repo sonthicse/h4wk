@@ -12,17 +12,16 @@ Tên trang, nút và nhãn trong các bước là chữ tiếng Anh đang hiện
 - [ ] **Cài lần đầu** (đã cài rồi thì bỏ qua): `cd backend && uv sync`, rồi `cd ../web && npm install` (từ thư mục `backend/`).
 
 
-Mở 2 terminal:
+Ở gốc repo:
 
-- [ ] **API** (port 8000, tự bật hai worker): `cd backend && uv run uvicorn h4wk.api.app:app --port 8000`
-- [ ] **Frontend:** `cd web && npm run dev`
+- [ ] **Bật app:** `./run.sh start --prod` (API ở port 8000 tự bật hai worker; giao diện bản build ở port 3000). `./run.sh status` báo `Running`.
 
 Kiểm tra:
 
 - [ ] `curl -s localhost:8000/api/health` trả HTTP 200. (Kiểm mã: `curl -s -o /dev/null -w "%{http_code}\n" localhost:8000/api/health`.)
 - [ ] Mở http://localhost:3000, đăng nhập bằng `USERNAME`, `PASSWORD` trong `.env`. Đăng nhập xong vào thẳng **Dashboard**.
 
-Kết quả mong đợi: cả bốn tiến trình chạy không lỗi, Dashboard mở được.
+Kết quả mong đợi: `./run.sh logs` không có lỗi, Dashboard mở được.
 
 ## 2. Màn 1: dữ liệu chuẩn bị sẵn
 
