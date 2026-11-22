@@ -37,17 +37,21 @@ Dữ liệu luôn nằm ở `data/` của gốc repo. Tài khoản và API key c
 
 ## Chạy
 
-Mở hai terminal:
+Script `run.sh` ở gốc repo bật API (:8000, tự bật worker mặc định và worker GPU làm tiến trình con) và giao diện (:3000, `/api` được proxy sang :8000), chạy ngầm và ghi log vào `data/run.log`:
 
 ```bash
-# Terminal 1: API ở :8000, tự bật worker mặc định và worker GPU làm tiến trình con
-cd backend && uv run uvicorn h4wk.api.app:app --reload
-
-# Terminal 2: giao diện ở :3000, /api được proxy sang :8000
-cd web && npm run dev
+./run.sh                  # = ./run.sh start: chạy ngầm, chế độ dev (sửa code web tự cập nhật)
+./run.sh start --prod     # build giao diện rồi phục vụ bản đã nén, tải nhanh hơn nhiều khi truy cập từ xa
+./run.sh logs             # xem log (Ctrl+C chỉ thoát xem log)
+./run.sh status
+./run.sh stop
+./run.sh restart [--prod]
+./run.sh fg [--prod]      # chạy ở terminal hiện tại, Ctrl+C để tắt
 ```
 
-Tắt API (Ctrl+C) là hai worker dừng theo, kể cả job GPU đang chạy; job dở được chạy lại ở lần bật sau. Log của worker in chung terminal với API. Với `--reload`, mỗi lần sửa code backend thì worker cũng khởi động lại.
+Ở chế độ `--prod`, sửa code trong `web/` thì phải `./run.sh restart --prod` để build lại. Dừng bằng `./run.sh stop` hoặc Ctrl+C (với `fg`), đừng dùng Ctrl+Z: tiến trình bị treo vẫn giữ cổng 8000 và 3000.
+
+Tắt API là hai worker dừng theo, kể cả job GPU đang chạy; job dở được chạy lại ở lần bật sau. Log của worker in chung với log API. API chạy với `--reload`, nên mỗi lần sửa code backend thì worker cũng khởi động lại.
 
 Các bước chạy thử 3 màn demo nằm ở [docs/demo-checklist.md](docs/demo-checklist.md).
 
