@@ -108,6 +108,40 @@ def test_one_new_entry_makes_one_job_once(client: TestClient, fake) -> None:
     assert events[0]["video_id"] == _vid(1)
 
 
+def test_concurrent_checks_initialize_channel_once(
+    client: TestClient, fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import itertools
+    import threading
+    import time
+
+    ids = [_vid(i) for i in range(15)]
+    fake["feed"], fake["listed"] = _entries(ids), ids
+    item = client.post("/api/watchlist", json={"url": "@VietTan"}).json()
+    delays = itertools.count(1)
+
+    def slow_capture(_item: object) -> list[str]:
+        time.sleep(0.3 * next(delays))
+        return ids
+
+    errors: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            service.check(item["id"])
+        except BaseException as e:
+            errors.append(e)
+
+    monkeypatch.setattr(service, "_channel_capture", slow_capture)
+    threads = [threading.Thread(target=run) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert len(_jobs(item["id"])) == 10
+
+
 @pytest.mark.parametrize("threads", [1, 2])
 def test_each_channel_has_its_own_lane(client: TestClient, fake, config_dir, threads) -> None:
     (config_dir / "sources.toml").write_text(

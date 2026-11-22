@@ -1,5 +1,7 @@
+import fcntl
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -259,7 +261,27 @@ def initialize(item: WatchItemRow) -> list[str]:
     return jobs
 
 
+@contextmanager
+def _item_lock(item_id: str) -> Iterator[bool]:
+    path = data_dir() / "locks" / f"watch-{item_id}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
 def check(item_id: str, *, listing: bool = False) -> list[str]:
+    with _item_lock(item_id) as locked:
+        if not locked:
+            return []
+        return _check(item_id, listing)
+
+
+def _check(item_id: str, listing: bool) -> list[str]:
     item = get_item(item_id)
     try:
         if not item.initialized:
