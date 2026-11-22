@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.12,<3.13"
+# dependencies = ["paddleocr==3.4.1", "paddlepaddle==3.3.1", "huggingface-hub==2.4.0"]
+# ///
 import json
 import sys
 from pathlib import Path
