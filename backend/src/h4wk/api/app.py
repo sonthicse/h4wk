@@ -21,13 +21,18 @@ from h4wk.api import (
 from h4wk.core import audit, auth
 from h4wk.core.config import config_dir, data_dir
 from h4wk.core.workspace import init_workspace
+from h4wk.jobs import worker
 
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     auth.account()
     init_workspace(data_dir(), config_dir())
-    yield
+    procs = worker.start()
+    try:
+        yield
+    finally:
+        worker.stop(procs)
 
 
 app = FastAPI(title="h4wk", lifespan=_lifespan)

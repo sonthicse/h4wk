@@ -37,21 +37,17 @@ Dữ liệu luôn nằm ở `data/` của gốc repo. Tài khoản và API key c
 
 ## Chạy
 
-Mở bốn terminal:
+Mở hai terminal:
 
 ```bash
-# Terminal 1: API ở :8000
+# Terminal 1: API ở :8000, tự bật worker mặc định và worker GPU làm tiến trình con
 cd backend && uv run uvicorn h4wk.api.app:app --reload
 
-# Terminal 2: worker mặc định (thu thập, phân tích, watchlist)
-cd backend && uv run python -m h4wk.jobs.worker   # số luồng tự tính: mỗi kênh watchlist N luồng (Settings → Watchlist)
-
-# Terminal 3: worker GPU (STT, keyframe, OCR, khớp ảnh)
-cd backend && uv run huey_consumer h4wk.jobs.queue.huey_gpu -w 1
-
-# Terminal 4: giao diện ở :3000, /api được proxy sang :8000
+# Terminal 2: giao diện ở :3000, /api được proxy sang :8000
 cd web && npm run dev
 ```
+
+Tắt API (Ctrl+C) là hai worker dừng theo, kể cả job GPU đang chạy; job dở được chạy lại ở lần bật sau. Log của worker in chung terminal với API. Với `--reload`, mỗi lần sửa code backend thì worker cũng khởi động lại.
 
 Các bước chạy thử 3 màn demo nằm ở [docs/demo-checklist.md](docs/demo-checklist.md).
 

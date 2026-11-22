@@ -17,6 +17,15 @@ def dotenv(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
 
 
 @pytest.fixture(autouse=True)
+def no_workers(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from h4wk.api import app
+
+    monkeypatch.setattr(app, "worker", SimpleNamespace(start=lambda: [], stop=lambda procs: None))
+
+
+@pytest.fixture(autouse=True)
 def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     from h4wk.core import config
 

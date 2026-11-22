@@ -77,8 +77,8 @@ function Form({ data }: { data: WatchlistSettings }) {
           ))}
           <p className="text-xs text-muted-foreground">
             The worker needs {data.worker_threads} threads for these settings ({data.threads_per_channel} per enabled
-            channel, plus 2). It sizes itself when it starts, so restart it after adding many channels or raising the
-            threads per channel.
+            channel, plus 2). It sizes itself when the app starts, so restart the app after adding many channels or raising
+            the threads per channel.
           </p>
           <div className="flex items-center gap-3 border-t pt-4">
             <Button type="submit" disabled={!changed || save.isPending}>

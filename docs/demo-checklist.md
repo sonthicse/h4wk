@@ -12,11 +12,9 @@ Tên trang, nút và nhãn trong các bước là chữ tiếng Anh đang hiện
 - [ ] **Cài lần đầu** (đã cài rồi thì bỏ qua): `cd backend && uv sync`, rồi `cd ../web && npm install` (từ thư mục `backend/`).
 
 
-Mở 4 terminal:
+Mở 2 terminal:
 
-- [ ] **API** (port 8000): `cd backend && uv run uvicorn h4wk.api.app:app --port 8000`
-- [ ] **Worker mặc định:** `cd backend && uv run python -m h4wk.jobs.worker`
-- [ ] **Worker GPU:** `cd backend && uv run huey_consumer h4wk.jobs.queue.huey_gpu -w 1`
+- [ ] **API** (port 8000, tự bật hai worker): `cd backend && uv run uvicorn h4wk.api.app:app --port 8000`
 - [ ] **Frontend:** `cd web && npm run dev`
 
 Kiểm tra:

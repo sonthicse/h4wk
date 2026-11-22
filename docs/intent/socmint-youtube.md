@@ -116,3 +116,4 @@ Ngày 2026-11-22:
 - Cố định thư mục `data/`, `config/` và model STT `large-v3`; `.env` chỉ còn tài khoản và API key.
 - Supadata không còn nhờ AI tạo transcript (đã tốn 140 credit, vượt gói 100/tháng); chỉ lấy phụ đề YouTube có sẵn. Video không có phụ đề dùng speech-to-text trên máy.
 - Bỏ `config/analysis.toml`: thứ tự transcript, số request Jev song song cố định trong code; Jev luôn xét mọi comment, mỗi comment một request; khớp khuôn mặt và ảnh mẫu chỉ chạy khi đối tượng có ảnh mẫu (bỏ ảnh là tắt).
+- Worker default và gpu là tiến trình con của API: bật app là có worker, tắt app là worker và job GPU dừng theo.
