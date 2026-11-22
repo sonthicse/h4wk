@@ -5,12 +5,10 @@ Bản demo SOCMINT cho YouTube.
 ## Yêu cầu
 
 - WSL2 (Ubuntu hoặc Kali) trên Linux x86_64, **bắt buộc có GPU NVIDIA** với driver hỗ trợ CUDA 12.6. Không chạy trên CPU.
-- [uv](https://docs.astral.sh/uv/). uv tự tải Python 3.12 nếu máy chưa có.
-- Node 20.19+ hoặc 22.12+ (khuyên dùng bản trong `web/.nvmrc`) và npm. `npm install` báo lỗi nếu sai phiên bản Node.
-- `ffmpeg` và `ffprobe` trong PATH để tạo và kiểm tra proxy, audio.
-- [Deno](https://deno.land) trong PATH: yt-dlp cần JS runtime để tải từ YouTube (spike T2). Cài bằng `curl -fsSL https://deno.land/install.sh | sh` rồi thêm `~/.deno/bin` vào PATH.
-
-Không dùng Docker.
+- [uv](https://docs.astral.sh/uv/)
+- Node 20.19+ hoặc 22.12+ (khuyên dùng bản trong `web/.nvmrc`) và npm.
+- `ffmpeg` và `ffprobe`.
+- [Deno](https://deno.land). Cài bằng `curl -fsSL https://deno.land/install.sh | sh` rồi thêm `~/.deno/bin` vào PATH.
 
 ## Cài đặt
 
@@ -29,11 +27,7 @@ npm install
 cd ..
 ```
 
-Không có CLI; mọi thao tác làm trên giao diện web. Lần đầu API khởi động, nó tự tạo `data/` và chép `config/*.toml.example` thành `config/*.toml` (không ghi đè file đã có). Không có đối tượng hay kênh mặc định; máy đang dùng bản cũ thì `data/entities.json` và danh sách kênh trong database được chuyển sang `config/`.
-
 Mọi cấu hình người dùng nằm trong `config/`: `sources.toml` (nguồn thu), `entities.toml` (đối tượng cần bảo vệ), `watchlist.toml` (kênh theo dõi). Secret nằm trong `.env` hoặc nhập ở Settings.
-
-Dữ liệu luôn nằm ở `data/` của gốc repo. Tài khoản và API key chỉ đọc từ file `.env` ở gốc repo, không đọc biến môi trường; mẫu ở `.env.example`.
 
 ## Chạy
 
