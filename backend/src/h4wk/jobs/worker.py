@@ -39,7 +39,7 @@ def _signal_group(p: subprocess.Popen, sig: int) -> None:
 
 def stop(procs: list[subprocess.Popen], timeout: float = 10) -> None:
     for p in procs:
-        _signal_group(p, signal.SIGTERM)
+        p.terminate()
     for p in procs:
         with contextlib.suppress(subprocess.TimeoutExpired):
             p.wait(timeout)

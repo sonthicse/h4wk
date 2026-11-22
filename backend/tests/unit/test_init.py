@@ -121,3 +121,32 @@ def test_stop_kills_job_subprocess_left_by_worker(tmp_path: Path) -> None:
     else:
         os.kill(child, 9)
         pytest.fail("subprocess của job vẫn chạy sau khi dừng worker")
+
+
+def test_stop_does_not_sigterm_job_subprocess(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+    import time
+
+    from h4wk.jobs import worker
+
+    ready, marker = tmp_path / "ready", tmp_path / "got-sigterm"
+    child = (
+        "import signal,time,pathlib;"
+        f"signal.signal(15, lambda *a: pathlib.Path({str(marker)!r}).touch());"
+        f"pathlib.Path({str(ready)!r}).touch();"
+        "time.sleep(60)"
+    )
+    code = (
+        "import subprocess,sys,time;"
+        f"subprocess.Popen([sys.executable,'-c',{child!r}]);"
+        "time.sleep(60)"
+    )
+    proc = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+    for _ in range(100):
+        if ready.exists():
+            break
+        time.sleep(0.05)
+    worker.stop([proc], timeout=1)
+    time.sleep(0.3)
+    assert not marker.exists()
