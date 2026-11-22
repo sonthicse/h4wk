@@ -12,7 +12,7 @@ CLIPS = Path(__file__).parents[1] / "fixtures" / "clips"
 
 
 def setup_proxy(tmp_path, name):
-    shutil.copyfile(CLIPS / name, tmp_path / "proxy_480p.mp4")
+    shutil.copyfile(CLIPS / name, tmp_path / "proxy_720p.mp4")
 
 
 @pytest.mark.parametrize(

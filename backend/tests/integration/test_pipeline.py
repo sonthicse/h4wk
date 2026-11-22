@@ -106,7 +106,7 @@ def test_text_after_metadata_processes_only_thumbnails(client, fake_source, data
         derived = data_dir / "videos" / job["video_id"] / "derived" / job["capture"]
         timeline = Timeline.model_validate_json((derived / "timeline.json").read_bytes())
         assert timeline.source_video_sha256 is None
-        assert not (derived / "proxy_480p.mp4").exists()
+        assert not (derived / "proxy_720p.mp4").exists()
         if level == "metadata":
             assert not timeline.thumbnails
         else:

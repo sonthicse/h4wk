@@ -182,7 +182,7 @@ def _candidates(d: Path, capture: str | None) -> list[str]:
 
 
 def _media_path(d: Path, cap: str) -> Path | None:
-    proxy = d / "derived" / cap / "proxy_480p.mp4"
+    proxy = d / "derived" / cap / "proxy_720p.mp4"
     if proxy.is_file():
         return proxy
     n = _normalized(d, cap)

@@ -58,7 +58,7 @@ def test_proxy_audio_and_restart(clip, tmp_path):
     output = tmp_path / "derived"
     proxy, audio = prepare_media(clip, output)
     video, sound = streams(proxy)
-    assert (video["codec_name"], video["width"], video["height"]) == ("h264", 854, 480)
+    assert (video["codec_name"], video["width"], video["height"]) == ("h264", 1280, 720)
     assert video["pix_fmt"] == "yuv420p" and sound["codec_name"] == "aac"
     (wav,) = streams(audio)
     assert (wav["codec_name"], wav["sample_rate"], wav["channels"]) == ("pcm_s16le", "16000", 1)

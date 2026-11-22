@@ -79,7 +79,7 @@ def _cached_streams(path: Path) -> list[dict]:
 def prepare_media(
     video: Path, output_dir: Path, *, audio_source: Path | None = None
 ) -> tuple[Path, Path]:
-    proxy = output_dir / "proxy_480p.mp4"
+    proxy = output_dir / "proxy_720p.mp4"
     wav = output_dir / "audio_16k.wav"
     video_input = ["-protocol_whitelist", "file", "-i", str(video.resolve())]
     audio_input = ["-protocol_whitelist", "file", "-i", str((audio_source or video).resolve())]
@@ -88,7 +88,7 @@ def prepare_media(
     has_audio = separate_audio or any(s["codec_type"] == "audio" for s in source)
     cached = _cached_streams(proxy)
     valid_video = any(
-        s["codec_name"] == "h264" and s.get("height") == 480 and s.get("pix_fmt") == "yuv420p"
+        s["codec_name"] == "h264" and s.get("height") == 720 and s.get("pix_fmt") == "yuv420p"
         for s in cached
     )
     valid_audio = any(s["codec_name"] == "aac" for s in cached)
@@ -98,7 +98,7 @@ def prepare_media(
             "-map",
             "0:v:0",
             "-vf",
-            "scale=-2:480",
+            "scale=-2:720",
             "-c:v",
             "libx264",
             "-pix_fmt",

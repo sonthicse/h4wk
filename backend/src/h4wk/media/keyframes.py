@@ -149,7 +149,7 @@ def extract_keyframes(
     derived_dir: Path, settings: KeyframeSettings | None = None
 ) -> list[Keyframe]:
     settings = settings or KeyframeSettings()
-    proxy = derived_dir / "proxy_480p.mp4"
+    proxy = derived_dir / "proxy_720p.mp4"
     source = proxy.stat()
     folder = derived_dir / "frames"
     folder.mkdir(exist_ok=True)
