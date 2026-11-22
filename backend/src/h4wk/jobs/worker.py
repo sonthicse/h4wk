@@ -1,4 +1,6 @@
+import contextlib
 import ctypes
+import os
 import signal
 import subprocess
 import sys
@@ -21,6 +23,7 @@ def start() -> list[subprocess.Popen]:
                 subprocess.Popen(
                     [sys.executable, "-m", "h4wk.jobs.worker", queue],
                     preexec_fn=_die_with_parent,
+                    start_new_session=True,
                 )
             )
     except BaseException:
@@ -29,15 +32,20 @@ def start() -> list[subprocess.Popen]:
     return procs
 
 
+def _signal_group(p: subprocess.Popen, sig: int) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(p.pid, sig)
+
+
 def stop(procs: list[subprocess.Popen], timeout: float = 10) -> None:
     for p in procs:
-        p.terminate()
+        _signal_group(p, signal.SIGTERM)
     for p in procs:
-        try:
+        with contextlib.suppress(subprocess.TimeoutExpired):
             p.wait(timeout)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            p.wait()
+    for p in procs:
+        _signal_group(p, signal.SIGKILL)
+        p.wait()
 
 
 def main() -> None:

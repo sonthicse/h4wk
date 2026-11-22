@@ -46,9 +46,12 @@ def test_stop_kills_stubborn_worker() -> None:
             sys.executable,
             "-c",
             "import signal,time; signal.signal(15, signal.SIG_IGN); time.sleep(60)",
-        ]
+        ],
+        start_new_session=True,
     )
-    normal = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    normal = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True
+    )
     worker.stop([stubborn, normal], timeout=1)
     assert stubborn.poll() is not None and normal.poll() is not None
 
@@ -65,10 +68,56 @@ def test_start_stops_first_worker_when_second_fails(monkeypatch: pytest.MonkeyPa
     def popen(*args: object, **kwargs: object) -> subprocess.Popen:
         if started:
             raise OSError("cannot start second worker")
-        started.append(real_popen([sys.executable, "-c", "import time; time.sleep(60)"]))
+        started.append(
+            real_popen(
+                [sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True
+            )
+        )
         return started[0]
 
     monkeypatch.setattr(worker.subprocess, "Popen", popen)
     with pytest.raises(OSError):
         worker.start()
     assert started[0].poll() is not None
+
+
+def test_start_puts_each_worker_in_own_process_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    from h4wk.jobs import worker
+
+    calls: list[dict] = []
+    monkeypatch.setattr(worker.subprocess, "Popen", lambda *a, **kw: calls.append(kw))
+    worker.start()
+    assert calls and all(kw.get("start_new_session") for kw in calls)
+
+
+def test_stop_kills_job_subprocess_left_by_worker(tmp_path: Path) -> None:
+    import os
+    import subprocess
+    import sys
+    import time
+
+    from h4wk.jobs import worker
+
+    pid_file = tmp_path / "child.pid"
+    code = (
+        "import subprocess,sys,time;"
+        "c=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']);"
+        f"open({str(pid_file)!r},'w',encoding='utf-8').write(str(c.pid));"
+        "time.sleep(60)"
+    )
+    proc = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+    for _ in range(100):
+        if pid_file.exists() and pid_file.read_text(encoding="utf-8"):
+            break
+        time.sleep(0.05)
+    child = int(pid_file.read_text(encoding="utf-8"))
+    worker.stop([proc], timeout=1)
+    for _ in range(40):
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        os.kill(child, 9)
+        pytest.fail("subprocess của job vẫn chạy sau khi dừng worker")
