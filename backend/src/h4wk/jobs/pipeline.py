@@ -118,10 +118,10 @@ def _recent_capture(job: JobRow) -> str | None:
     return caps[-1] if manifest.level == job.level else None
 
 
-def playlist_video_ids(playlist_id: str) -> list[str]:
+def playlist_video_ids(playlist_id: str, *, collection_id: str | None = None) -> list[str]:
     cfg = load_sources()
     ids = Orchestrator.from_config(root=data_dir()).list_video_ids(
-        Target(TargetKind.PLAYLIST, playlist_id)
+        Target(TargetKind.PLAYLIST, playlist_id), collection_id=collection_id
     )
     return ids[: cfg.collect.playlist_max_videos]
 

@@ -728,15 +728,35 @@
         ],
         "summary": "Collect",
         "operationId": "collect_api_collect_post",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CollectBody"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -744,10 +764,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/Job"
                   },
-                  "type": "array",
                   "title": "Response Collect Api Collect Post"
                 }
               }

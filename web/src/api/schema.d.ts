@@ -2632,7 +2632,9 @@ export interface operations {
     collect_api_collect_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };

@@ -193,12 +193,12 @@ class Orchestrator:
             raise
         return writer.finalize(normalized, calls)
 
-    def list_video_ids(self, target: Target) -> list[str]:
+    def list_video_ids(self, target: Target, *, collection_id: str | None = None) -> list[str]:
         if target.kind != TargetKind.PLAYLIST:
             raise ValueError(f"list_video_ids needs a playlist, got a {target.kind}")
         with tempfile.TemporaryDirectory() as tmp:
             _provider, part = self._collect_cap(
-                Cap.PLAYLIST_VIDEOS, target, _TempWorkdirs(Path(tmp)), []
+                Cap.PLAYLIST_VIDEOS, target, _TempWorkdirs(Path(tmp)), [], collection_id
             )
         if part is None:
             raise RuntimeError("no source returned the playlist videos")

@@ -58,6 +58,27 @@ def _entries(ids: list[str]) -> list[rss.FeedEntry]:
     return [rss.FeedEntry(v, f"Video {v}", datetime(2026, 11, 19, tzinfo=VN_TZ)) for v in ids]
 
 
+def test_listing_calls_use_distinct_ids_and_allow_retry(client, fake, monkeypatch):
+    item = client.post("/api/watchlist", json={"url": "@VietTan"}).json()
+    service.check(item["id"])
+    ids = []
+    results = iter([RuntimeError("interrupted"), [_vid(1)], [_vid(2)]])
+
+    def capture(item, *, collection_id):
+        ids.append(collection_id)
+        result = next(results)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(service, "_channel_capture", capture)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        service.check(item["id"], listing=True)
+    assert service.check(item["id"], listing=True) == [_vid(1)]
+    assert service.check(item["id"], listing=True) == [_vid(2)]
+    assert ids[0] == ids[1] and ids[1] != ids[2]
+
+
 def test_parse_feed() -> None:
     entries = rss.parse_feed(FEED)
     assert [e.video_id for e in entries] == ["vidAAAAAAA1", "vidAAAAAAA0"]

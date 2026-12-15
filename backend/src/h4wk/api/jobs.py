@@ -1,8 +1,9 @@
+import hashlib
 import re
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
@@ -12,6 +13,7 @@ from h4wk.collectors.models import CollectLevel
 from h4wk.collectors.targets import TargetKind, parse_target
 from h4wk.core import audit
 from h4wk.core.db import JobRow, as_aware, get_session
+from h4wk.core.ids import new_ulid
 from h4wk.evidence.models import Manifest
 from h4wk.jobs import pipeline
 
@@ -50,7 +52,11 @@ class Job(BaseModel):
 
 
 @router.post("/api/collect", status_code=status.HTTP_202_ACCEPTED)
-def collect(body: CollectBody, actor: ActorDep) -> list[Job]:
+def collect(
+    body: CollectBody,
+    actor: ActorDep,
+    idempotency_key: Annotated[str | None, Header(min_length=1, max_length=200)] = None,
+) -> list[Job]:
 
     def reject(code: int, msg: str) -> HTTPException:
         audit.log(actor, "job.create", body.url, {"error": msg}, status="error")
@@ -65,7 +71,9 @@ def collect(body: CollectBody, actor: ActorDep) -> list[Job]:
         extra: dict[str, str] = {}
     elif target.kind == TargetKind.PLAYLIST:
         try:
-            ids = pipeline.playlist_video_ids(target.id)
+            key = idempotency_key or new_ulid()
+            identity = hashlib.sha256(f"{actor}\0{target.id}\0{key}".encode()).hexdigest()
+            ids = pipeline.playlist_video_ids(target.id, collection_id=f"playlist:{identity}")
         except Exception as e:
             raise reject(502, f"could not list playlist videos: {e}") from None
         if not ids:

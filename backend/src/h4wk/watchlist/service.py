@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, col, func, select
+from sqlmodel import Field, Session, SQLModel, col, func, select
 
 from h4wk.collectors.models import CollectLevel, Normalized
 from h4wk.collectors.orchestrator import Orchestrator
@@ -16,6 +16,7 @@ from h4wk.core.config import config_dir, data_dir
 from h4wk.core.config_models import WatchChannel, WatchlistConfig, load_toml
 from h4wk.core.db import JobRow, KnownVideoRow, WatchItemRow, as_aware, get_engine
 from h4wk.core.events import record as event
+from h4wk.core.ids import new_ulid
 from h4wk.core.settings import load_sources
 from h4wk.core.types import VN_TZ
 from h4wk.evidence.models import Trigger
@@ -223,7 +224,30 @@ def _start_job(item: WatchItemRow, video_id: str) -> str:
     return job.id
 
 
-def _channel_capture(item: WatchItemRow) -> list[str]:
+class ListingAttempt(SQLModel, table=True):
+    __tablename__ = "watchlist_listing_attempt"
+    watch_item: str = Field(primary_key=True)
+    collection_id: str
+
+
+def _listing_key(item: WatchItemRow) -> str:
+    return f"{item.id}:{as_aware(item.created_at).isoformat()}"
+
+
+def _listing_id(item: WatchItemRow) -> str:
+    engine = get_engine()
+    ListingAttempt.__table__.create(engine, checkfirst=True)
+    with Session(engine) as session:
+        key = _listing_key(item)
+        row = session.get(ListingAttempt, key)
+        if row is None:
+            row = ListingAttempt(watch_item=key, collection_id=f"listing:{new_ulid()}")
+            session.add(row)
+            session.commit()
+        return row.collection_id
+
+
+def _channel_capture(item: WatchItemRow, *, collection_id: str | None = None) -> list[str]:
     now = _now()
     if (data_dir() / "channels" / item.channel_id / "captures" / f"{now:%Y%m%dT%H%M%S}").exists():
         time.sleep(1 - now.microsecond / 1_000_000)
@@ -233,7 +257,8 @@ def _channel_capture(item: WatchItemRow) -> list[str]:
         CollectLevel.METADATA,
         collector=trigger_of(item.id),
         trigger=Trigger(type="watchlist", watch_item=item.id, event="channel_added"),
-        collection_id=f"watchlist:{item.id}:{as_aware(item.created_at).isoformat()}",
+        collection_id=collection_id
+        or f"watchlist:{item.id}:{as_aware(item.created_at).isoformat()}",
     )
     n = Normalized.model_validate_json((path / "normalized.json").read_text(encoding="utf-8"))
     if n.channel and n.channel.title and not item.title:
@@ -290,7 +315,7 @@ def _check(item_id: str, listing: bool) -> list[str]:
             return []
         entries = fetch_feed(item.channel_id)
         if listing:
-            listed = _channel_capture(item)
+            listed = _channel_capture(item, collection_id=_listing_id(item))
             have = {e.video_id for e in entries}
             entries += [rss.FeedEntry(v, "", None) for v in listed if v not in have]
         known = _known(item.id)
@@ -307,6 +332,12 @@ def _check(item_id: str, listing: bool) -> list[str]:
                 job_id=job_id,
             )
         update_item(item.id, last_checked_at=_now(), last_error=None)
+        if listing:
+            with Session(get_engine()) as session:
+                row = session.get(ListingAttempt, _listing_key(item))
+                if row:
+                    session.delete(row)
+                    session.commit()
         return [e.video_id for e in new]
     except Exception as e:
         update_item(item.id, last_checked_at=_now(), last_error=str(e))
