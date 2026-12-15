@@ -6,7 +6,6 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
-from h4wk.api import auth as auth_api
 from h4wk.api import (
     alerts,
     captures,
@@ -19,6 +18,7 @@ from h4wk.api import (
     videos,
     watchlist,
 )
+from h4wk.api import auth as auth_api
 from h4wk.core import audit, auth
 from h4wk.core.config import config_dir, data_dir
 from h4wk.core.workspace import init_workspace
