@@ -1,5 +1,8 @@
+import fcntl
 import hashlib
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated
 
@@ -90,7 +93,26 @@ class Job(BaseModel):
         return cls.model_validate(data)
 
 
-@router.post("/api/collect", status_code=status.HTTP_202_ACCEPTED)
+@contextmanager
+def _playlist_lock(actor: str, playlist_id: str) -> Iterator[None]:
+    digest = hashlib.sha256(f"{actor}\0{playlist_id}".encode()).hexdigest()
+    path = pipeline.data_dir() / "locks" / f"playlist-{digest}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Playlist collection is already in progress"
+            ) from None
+        yield
+
+
+@router.post(
+    "/api/collect",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={409: {"description": "Playlist collection is already in progress"}},
+)
 def collect(
     body: CollectBody,
     actor: ActorDep,
@@ -105,6 +127,13 @@ def collect(
         target = parse_target(body.url)
     except ValueError as e:
         raise reject(400, str(e)) from None
+    if target.kind == TargetKind.PLAYLIST:
+        with _playlist_lock(actor, target.id):
+            return _collect_target(body, actor, target, idempotency_key, reject)
+    return _collect_target(body, actor, target, idempotency_key, reject)
+
+
+def _collect_target(body, actor, target, idempotency_key, reject):
     collection_id: str | None = None
     if target.kind == TargetKind.VIDEO:
         videos = [(target.url, target.id)]

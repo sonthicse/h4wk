@@ -46,6 +46,86 @@ def _audit(data_dir: Path) -> list[dict]:
     return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
 
 
+@pytest.mark.parametrize("explicit", [False, True])
+def test_concurrent_playlist_does_not_consume_attempt(client, dotenv, monkeypatch, explicit):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    import httpx2
+
+    from h4wk.collectors.providers import apify
+    from h4wk.core.config_models import SourcesConfig
+    from h4wk.core.settings import save_sources
+
+    dotenv["APIFY_API_TOKEN"] = "fake-token"
+    save_sources(SourcesConfig.model_validate({"sources": {"apify": {"enabled": True}}}))
+    entered, release = threading.Event(), threading.Event()
+    posts = []
+
+    def handler(request):
+        if request.method == "POST":
+            posts.append(1)
+            if len(posts) == 1:
+                entered.set()
+                assert release.wait(5)
+            return httpx2.Response(201, json={"data": {"id": f"run{len(posts)}"}})
+        if "/actor-runs/" in request.url.path:
+            return httpx2.Response(
+                200, json={"data": {"status": "SUCCEEDED", "defaultDatasetId": "ds"}}
+            )
+        return httpx2.Response(
+            200,
+            json=[{"id": IDS[0], "channelId": "UCfake"}],
+            headers={
+                "x-apify-pagination-total": "1",
+                "x-apify-pagination-offset": "0",
+                "x-apify-pagination-count": "1",
+            },
+        )
+
+    http = httpx2.Client(transport=httpx2.MockTransport(handler))
+    original_apify = apify.Apify
+    monkeypatch.setattr(apify, "Apify", lambda token: original_apify(token, client=http))
+    fallback = PlaylistCollector()
+    fallback.ids = IDS[:1]
+    monkeypatch.setattr(
+        registry, "COLLECTORS", {"apify": apify.from_config, "fake": lambda: fallback}
+    )
+    create = pipeline.create_job
+    failed = [False]
+
+    def create_job(*args, **kwargs):
+        if kwargs.get("collection_id") and not failed[0]:
+            failed[0] = True
+            raise RuntimeError("create failed")
+        return create(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "create_job", create_job)
+    monkeypatch.setattr(pipeline, "start", lambda _: None)
+    headers = {"Idempotency-Key": "same"} if explicit else {}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(client.post, "/api/collect", json={"url": PLAYLIST}, headers=headers)
+        assert entered.wait(5)
+        try:
+            second = client.post("/api/collect", json={"url": PLAYLIST}, headers=headers)
+            assert second.status_code == 409
+            assert second.json()["detail"] == "Playlist collection is already in progress"
+            other = client.post(
+                "/api/collect", json={"url": "https://www.youtube.com/watch?v=ccccccccccc"}
+            )
+            assert other.status_code == 202
+        finally:
+            release.set()
+        with pytest.raises(RuntimeError, match="create failed"):
+            first.result()
+    retry = client.post("/api/collect", json={"url": PLAYLIST}, headers=headers)
+    assert retry.status_code == 202 and retry.json()[0]["video_id"] == IDS[0]
+    assert len(posts) == 1
+    if not explicit:
+        again = client.post("/api/collect", json={"url": PLAYLIST})
+        assert again.status_code == 202 and len(posts) == 2
+
+
 def test_apify_playlist_resume(client, dotenv, monkeypatch):
     import httpx2
 

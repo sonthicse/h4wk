@@ -773,6 +773,9 @@
               }
             }
           },
+          "409": {
+            "description": "Playlist collection is already in progress"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
