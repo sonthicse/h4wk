@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, GripVertical, TriangleAlert } from 'lucide-react'
+import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react'
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,7 @@ import { sourceLabel, type Cap, type SourceName } from '@/api/settings'
 type Props = {
   cap: Cap
   order: SourceName[]
+  sources: SourceName[]
   enabled: Record<SourceName, boolean>
   paused: Record<SourceName, boolean>
   changed: boolean
@@ -21,15 +22,13 @@ function move(order: SourceName[], from: number, to: number) {
   return next
 }
 
-export default function PriorityList({ cap, order, enabled, paused, changed, onChange }: Props) {
+export default function PriorityList({ cap, order, sources, enabled, paused, changed, onChange }: Props) {
 
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   const [dragOver, setDragOver] = useState<number | null>(null)
   const [announce, setAnnounce] = useState('')
 
   const isEmpty = order.length === 0
-  const noSource = !isEmpty && order.every((name) => !enabled[name])
-  const allPaused = !isEmpty && !noSource && order.filter((name) => enabled[name]).every((name) => paused[name])
 
   function moveBy(index: number, step: -1 | 1) {
     const name = order[index]
@@ -44,7 +43,7 @@ export default function PriorityList({ cap, order, enabled, paused, changed, onC
   }
 
   return (
-    <div className={cn('space-y-2 rounded-lg border p-3', noSource && 'border-destructive/50')}>
+    <div className="space-y-2 rounded-lg border p-3">
       <div className="flex items-center gap-2">
         <span className="font-mono text-sm font-medium">{cap}</span>
         {changed && <span className="text-xs text-muted-foreground">(changed)</span>}
@@ -92,6 +91,9 @@ export default function PriorityList({ cap, order, enabled, paused, changed, onC
             </span>
             {!enabled[name] && <Badge variant="outline">off</Badge>}
             {enabled[name] && paused[name] && <Badge variant="secondary">paused</Badge>}
+            <Button variant="ghost" size="sm" aria-label={`Remove ${sourceLabel[name]} from ${cap}`} onClick={() => onChange(order.filter((item) => item !== name))}>
+              Remove
+            </Button>
             <Button
               id={`${cap}-${name}-up`}
               variant="ghost"
@@ -119,15 +121,13 @@ export default function PriorityList({ cap, order, enabled, paused, changed, onC
       {isEmpty && (
         <p className="text-xs text-muted-foreground">Not set: all sources are tried in default order</p>
       )}
-      {noSource && (
-        <p className="flex items-start gap-1.5 text-xs text-destructive">
-          <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-          No enabled source. Collections will record this data type as no_source.
-        </p>
-      )}
-      {allPaused && (
-        <p className="text-xs text-muted-foreground">Every enabled source is paused right now.</p>
-      )}
+      <div className="flex flex-wrap gap-1">
+        {sources.filter((name) => !order.includes(name)).map((name) => (
+          <Button key={name} variant="outline" size="sm" aria-label={`Add ${sourceLabel[name]} to ${cap}`} onClick={() => onChange([...order, name])}>
+            Add {sourceLabel[name]}
+          </Button>
+        ))}
+      </div>
       <p className="sr-only" aria-live="polite">
         {announce}
       </p>

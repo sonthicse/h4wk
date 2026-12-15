@@ -73,13 +73,7 @@ function SourcesForm({ data }: { data: SourcesSettings }) {
     JSON.stringify(draft.priority) !== JSON.stringify(saved.priority)
 
   const paused = Object.fromEntries(data.sources.map((s) => [s.name, s.status === 'paused'])) as Record<SourceName, boolean>
-  const implemented = Object.fromEntries(data.sources.map((s) => [s.name, s.implemented])) as Record<SourceName, boolean>
-
-  const emptyCaps = caps.filter((c) =>
-    draft.priority[c].length > 0
-      ? draft.priority[c].every((n) => !draft.enabled[n] || !implemented[n])
-      : data.uncovered.includes(c),
-  )
+  const emptyCaps = data.uncovered
 
   function edit(next: Partial<Draft>) {
     setJustSaved(false)
@@ -88,9 +82,9 @@ function SourcesForm({ data }: { data: SourcesSettings }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <h2 className="text-lg font-semibold">Collection sources</h2>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {save.isError && <span className="text-sm text-destructive">{save.error.message}</span>}
           {dirty ? (
             <Badge variant="outline" className="border-amber-500 text-amber-600">
@@ -118,7 +112,7 @@ function SourcesForm({ data }: { data: SourcesSettings }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 items-start gap-4">
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
         {data.sources.map((s) => (
           <SourceCard
             key={s.name}
@@ -136,21 +130,22 @@ function SourcesForm({ data }: { data: SourcesSettings }) {
           <h2 className="text-lg font-semibold">Source priority</h2>
           <p className="text-sm text-muted-foreground">
             For each data type, the first source is tried first. The next one is used only when the one before fails.
-            Drag to reorder, or use the arrow buttons.
+            Add sources to set their order. Unlisted sources follow in backend default order; unsupported sources are skipped.
           </p>
         </div>
         {emptyCaps.length > 0 && (
           <Alert variant="destructive">
-            <AlertTitle>{emptyCaps.length === 1 ? 'A data type has' : `${emptyCaps.length} data types have`} no enabled source</AlertTitle>
+            <AlertTitle>{emptyCaps.length === 1 ? 'A data type has' : `${emptyCaps.length} data types have`} no enabled source in saved settings</AlertTitle>
             <AlertDescription>{emptyCaps.join(', ')}</AlertDescription>
           </Alert>
         )}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {caps.map((cap) => (
             <PriorityList
               key={cap}
               cap={cap}
               order={draft.priority[cap]}
+              sources={data.sources.map((s) => s.name)}
               enabled={draft.enabled}
               paused={paused}
               changed={JSON.stringify(draft.priority[cap]) !== JSON.stringify(saved.priority[cap])}

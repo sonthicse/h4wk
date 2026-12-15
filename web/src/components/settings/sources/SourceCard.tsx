@@ -44,6 +44,8 @@ export default function SourceCard({ source, enabled, onEnabledChange, newKey, o
           {name}
           {!enabled ? (
             <Badge variant="outline">disabled</Badge>
+          ) : !source.implemented ? (
+            <Badge variant="outline">not implemented</Badge>
           ) : source.status === 'paused' ? (
             <Badge variant="destructive">paused</Badge>
           ) : (
@@ -136,6 +138,7 @@ export default function SourceCard({ source, enabled, onEnabledChange, newKey, o
               {test.isPending ? 'Testing…' : 'Test connection'}
             </Button>
             {newKey && <span className="text-xs text-muted-foreground">Tests the saved key, not the new one. Save first.</span>}
+            {(source.name === 'apify' || source.name === 'transcriptapi') && <span className="text-xs text-muted-foreground">Checks whether a key is configured; does not verify the connection.</span>}
           </div>
           {test.isError && <p className="text-xs text-destructive">{test.error.message}</p>}
           {test.data && (
