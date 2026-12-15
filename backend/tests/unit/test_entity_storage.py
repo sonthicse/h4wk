@@ -56,3 +56,20 @@ def test_failed_update_rolls_back(data_dir: Path) -> None:
         with pytest.raises(ValueError):
             update_entity(session, entity.id, name="")
     assert load_entities()[0].name == "A"
+
+
+def test_update_rejects_id_change_without_changing_snapshot(
+    client: TestClient, data_dir: Path
+) -> None:
+    assert client.post("/api/entities", json={"name": "A"}).status_code == 201
+    ref = client.post("/api/entities/e_01/refs/face", content=PNG).json()
+    fingerprint = snapshot_entities()
+    before = load_snapshot(fingerprint)
+    with Session(get_engine()) as session:
+        with pytest.raises(ValueError, match="id"):
+            update_entity(session, "e_01", id="e_02", name="B")
+    assert [(e.id, e.name) for e in load_entities()] == [("e_01", "A")]
+    assert client.get(ref["url"]).content == PNG
+    assert snapshot_entities() == fingerprint
+    assert load_snapshot(fingerprint) == before
+    assert (data_dir / before[0]["refs"]["face"][0]["path"]).read_bytes() == PNG

@@ -104,6 +104,8 @@ def get_entity(entity_id: str) -> Entity:
 
 
 def update_entity(session: Session, entity_id: str, **fields: object) -> Entity:
+    if "id" in fields and fields["id"] != entity_id:
+        raise ValueError("entity id cannot be changed")
     session.connection().exec_driver_sql("BEGIN IMMEDIATE")
     try:
         row = session.get(EntityRow, entity_id)
