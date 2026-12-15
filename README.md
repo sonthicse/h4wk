@@ -27,7 +27,7 @@ Bản hiện tại vẫn dùng Jev, các mức thu cũ và hai luồng review. C
 
 Từ terminal mới ở repo chính, sau khi các file harness và đặc tả đã nằm trên `main`, chạy **`make team`**. Cần CLI `claude` đã đăng nhập và hỗ trợ Agent Teams, Git, Python 3 và Make. Không cần tmux. Đây là lệnh **triển khai**, không phải chỉ lập kế hoạch: cho phép nhóm commit cục bộ và lead merge fast-forward sau review, không cho phép push. CLI vẫn có thể hỏi quyền. Dùng `claude --agent dev-lead` nếu chỉ muốn thảo luận.
 
-Lead đọc hai đặc tả, tạo task có phụ thuộc và giao cho các vai trò `dev-*` cần thiết. Mỗi task sửa code dùng worktree `.claude/worktrees/dev/<ID>`. Khi phiên cũ đã dừng, chạy lại `make team` để đối chiếu Git với `.claude/worktrees/progress.md` và dựng lại nhóm; không mở hai lead cùng lúc. Nếu CLI thiếu công cụ team, lead phải dừng và báo lỗi.
+Lead đọc hai đặc tả, tạo task có phụ thuộc và giao cho các vai trò `dev-*` cần thiết. Mỗi task sửa code dùng worktree `.claude/worktrees/dev/<ID>`. Khi phiên cũ đã dừng, chạy lại `make team` để đối chiếu Git với `.claude/worktrees/progress.md` và dựng lại nhóm; không mở hai lead cùng lúc. Claude Code 2.1.347 dùng team mặc định của phiên. Lead cần `Agent` và `SendMessage` để giao việc và nhận báo cáo. Teammate không cần `TaskList`; lead quản lý task, dùng `progress.md` để theo dõi phụ thuộc nếu chính lead thiếu công cụ Task.
 
 `make team` dùng quyền `auto` cho phiên team; quyền mặc định của repo không đổi. Lead dùng `cx/gpt-6.3-astra`, các vai trò còn lại dùng `cx/gpt-6.2-sol[1m]`; tất cả ở effort `medium`. Hook kiểm tra đường dẫn cho Edit, Write và NotebookEdit, không cô lập Bash hay thay thế kiểm tra diff. Xem `/agents`, `/skills` và `/hooks` trong phiên mới để kiểm tra cấu hình.
 
