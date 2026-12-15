@@ -2401,6 +2401,112 @@
         }
       }
     },
+    "/api/settings/ai": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Get Ai",
+        "operationId": "get_ai_api_settings_ai_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISettings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Put Ai",
+        "operationId": "put_ai_api_settings_ai_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AISettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISettings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/ai/{provider}/test": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Test Ai",
+        "operationId": "test_ai_api_settings_ai__provider__test_post",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "onejev",
+                "jev"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AITestResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/watchlist": {
       "get": {
         "tags": [
@@ -2636,6 +2742,41 @@
   },
   "components": {
     "schemas": {
+      "AISettings": {
+        "properties": {
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderSettings"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Providers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "providers"
+        ],
+        "title": "AISettings"
+      },
+      "AITestResult": {
+        "properties": {
+          "text": {
+            "$ref": "#/components/schemas/TestResult"
+          },
+          "image": {
+            "$ref": "#/components/schemas/TestResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "image"
+        ],
+        "title": "AITestResult"
+      },
       "Alert": {
         "properties": {
           "video_id": {
@@ -4802,6 +4943,45 @@
           "bbox"
         ],
         "title": "OcrText"
+      },
+      "ProviderSettings": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "onejev",
+              "jev"
+            ],
+            "title": "Provider"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Model"
+          },
+          "endpoint": {
+            "type": "string",
+            "title": "Endpoint"
+          },
+          "images": {
+            "type": "boolean",
+            "title": "Images"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "enabled",
+          "model",
+          "endpoint",
+          "images"
+        ],
+        "title": "ProviderSettings"
       },
       "QueueItem": {
         "properties": {

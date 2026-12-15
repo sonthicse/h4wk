@@ -13,12 +13,31 @@ from h4wk.alerts.service import FindingInput
 from h4wk.analysis.models import EntityHit, Finding, ReviewDecision
 from h4wk.api.alerts import DecisionBody, FindingBody
 from h4wk.collectors.models import Cap, CollectLevel, Normalized
+from h4wk.core.ai_settings import DEFAULT, AISettings
 from h4wk.core.config import REPO_ROOT
 from h4wk.core.config_models import SourcesConfig, WatchlistConfig, load_toml
 from h4wk.core.entities import EntitiesConfig, Entity
 from h4wk.evidence.models import Manifest
 from h4wk.media.run import RunEvidence
 from h4wk.media.timeline import Timeline
+
+
+def test_ai_settings_contract():
+    sample = DEFAULT.model_dump()
+    assert AISettings.model_validate(sample)
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        AISettings.model_validate({**sample, "key": "secret"})
+    with pytest.raises(ValidationError, match="Both providers"):
+        AISettings.model_validate({"providers": [sample["providers"][0]] * 2})
+    with pytest.raises(ValidationError, match="Invalid OneJev endpoint"):
+        AISettings.model_validate(
+            {
+                "providers": [
+                    {**sample["providers"][0], "endpoint": "http://8.8.8.8:8001"},
+                    sample["providers"][1],
+                ]
+            }
+        )
 
 
 def test_run_evidence_contract():

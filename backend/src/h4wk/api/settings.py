@@ -1,18 +1,22 @@
+from dataclasses import replace
 from datetime import datetime
+from io import BytesIO
 from time import perf_counter
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from PIL import Image
 from pydantic import BaseModel, Field, ValidationError
 from sqlmodel import Session
 
 from h4wk.analysis import jev, jev_log
+from h4wk.analysis import providers as ai_provider
 from h4wk.api.deps import current_actor
 from h4wk.collectors import quota, registry
 from h4wk.collectors.models import Cap
 from h4wk.collectors.orchestrator import Settings as RouteSettings
 from h4wk.collectors.providers import supadata
-from h4wk.core import audit, secrets, settings
+from h4wk.core import ai_settings, audit, secrets, settings
 from h4wk.core.config_models import SourcesConfig
 from h4wk.core.db import SourceStateRow, as_aware, get_engine
 from h4wk.core.secrets import KeyInfo
@@ -204,6 +208,51 @@ def resume_source(name: SourceName, actor: ActorDep) -> SourceInfo:
             s.commit()
     audit.log(actor, "settings.sources.resume", name)
     return next(x for x in _sources_view().sources if x.name == name)
+
+
+class AITestResult(BaseModel):
+    text: TestResult
+    image: TestResult
+
+
+@router.get("/ai")
+def get_ai() -> ai_settings.AISettings:
+    return ai_settings.load()
+
+
+@router.put("/ai")
+def put_ai(body: ai_settings.AISettings, actor: ActorDep) -> ai_settings.AISettings:
+    ai_settings.save(body)
+    audit.log(actor, "settings.ai", None)
+    return body
+
+
+@router.post("/ai/{provider}/test")
+def test_ai(provider: Literal["onejev", "jev"], actor: ActorDep) -> AITestResult:
+    selected = next(p for p in ai_settings.providers() if p.provider == provider)
+    selected = replace(selected, enabled=True, paused=False, images=True)
+    questions = {"test": {"type": "noul", "instructions": "Is the image white?"}}
+    image = BytesIO()
+    Image.new("RGB", (1, 1), "white").save(image, format="JPEG")
+    results = []
+    for images in ((), (image.getvalue(),)):
+        start = perf_counter()
+        try:
+            result = ai_provider.ask([selected], {}, questions, images=images, retries=0)
+            ai_settings.update_cooldowns(result.attempts)
+            ok = True
+        except ai_provider.ProviderFailure as exc:
+            ai_settings.update_cooldowns(exc.attempts)
+            ok = False
+        results.append(
+            TestResult(
+                ok=ok,
+                detail="OK" if ok else "AI request failed",
+                latency_ms=int((perf_counter() - start) * 1000),
+            )
+        )
+    audit.log(actor, "settings.ai.test", provider, {"text": results[0].ok, "image": results[1].ok})
+    return AITestResult(text=results[0], image=results[1])
 
 
 class JevSettingsView(BaseModel):

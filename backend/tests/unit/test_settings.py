@@ -125,9 +125,11 @@ def test_source_tests(client: TestClient, cfg, monkeypatch: pytest.MonkeyPatch) 
     assert client.put("/api/settings/sources/ytdlp/key", json={"value": "x"}).status_code == 400
 
 
-def test_ai_routes_are_gone(client: TestClient, cfg) -> None:
-    assert client.get("/api/settings/ai").status_code == 404
-    assert client.put("/api/settings/ai", json={}).status_code in (404, 405)
+def test_ai_routes(client: TestClient, cfg) -> None:
+    response = client.get("/api/settings/ai")
+    assert response.status_code == 200
+    assert client.put("/api/settings/ai", json=response.json()).status_code == 200
+    assert client.put("/api/settings/ai", json={}).status_code == 422
 
 
 def _stored(data_dir: Path) -> dict:
