@@ -19,7 +19,7 @@ setup:
 team:
 	@set -eu; root=$$(git rev-parse --path-format=absolute --git-common-dir); \
 	export H4WK_TEAM_ROOT="$${root%/.git}" CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1; \
-	exec claude --agent dev-lead --permission-mode acceptEdits \
+	exec claude --agent dev-lead --model cx/gpt-6.3-astra --effort medium --permission-mode auto \
 	'Triển khai hoặc tiếp tục h4wk v2 theo docs/product.md và docs/architecture.md tại thư mục khởi chạy. Dùng Claude Code Agent Teams, lập task có phụ thuộc, làm song song các phần độc lập, kiểm thử và review. Cho phép commit cục bộ các task được giao, tích hợp theo CLAUDE.md. Không push, không xóa dữ liệu thật, không gọi dịch vụ trả phí để thử.'
 
 check: check-backend check-web

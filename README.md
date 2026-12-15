@@ -29,7 +29,7 @@ Từ terminal mới ở repo chính, sau khi các file harness và đặc tả �
 
 Lead đọc hai đặc tả, tạo task có phụ thuộc và giao cho các vai trò `dev-*` cần thiết. Mỗi task sửa code dùng worktree `.claude/worktrees/dev/<ID>`. Khi phiên cũ đã dừng, chạy lại `make team` để đối chiếu Git với `.claude/worktrees/progress.md` và dựng lại nhóm; không mở hai lead cùng lúc. Nếu CLI thiếu công cụ team, lead phải dừng và báo lỗi.
 
-`make team` dùng `acceptEdits`. Hook kiểm tra đường dẫn cho Edit, Write và NotebookEdit, không cô lập Bash hay thay thế kiểm tra diff. Xem `/agents`, `/skills` và `/hooks` trong phiên mới để kiểm tra cấu hình.
+`make team` dùng quyền `auto` cho phiên team; quyền mặc định của repo không đổi. Lead dùng `cx/gpt-6.3-astra`, các vai trò còn lại dùng `cx/gpt-6.2-sol[1m]`; tất cả ở effort `medium`. Hook kiểm tra đường dẫn cho Edit, Write và NotebookEdit, không cô lập Bash hay thay thế kiểm tra diff. Xem `/agents`, `/skills` và `/hooks` trong phiên mới để kiểm tra cấu hình.
 
 ## Kiểm tra thay đổi
 

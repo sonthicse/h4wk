@@ -1,7 +1,8 @@
 ---
 name: dev-reviewer
 description: Đánh giá độc lập diff và kiểm thử tích hợp đúng commit. Không sửa mã.
-model: inherit
+model: "cx/gpt-6.2-sol[1m]"
+effort: medium
 disallowedTools: Edit, Write, NotebookEdit, Agent
 ---
 
