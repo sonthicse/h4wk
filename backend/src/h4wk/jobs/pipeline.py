@@ -1,3 +1,4 @@
+import fcntl
 import json
 import logging
 import time
@@ -7,7 +8,8 @@ from tempfile import TemporaryDirectory
 
 import cv2
 from pydantic import TypeAdapter
-from sqlmodel import Session, select
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Field, Session, SQLModel, select
 
 from h4wk.analysis import faces, refimages, runner, verdict
 from h4wk.analysis.models import EntityHit, Finding
@@ -41,7 +43,32 @@ def _now() -> datetime:
     return datetime.now(VN_TZ)
 
 
-def create_job(target: str, video_id: str, level: str, force: bool, trigger: str) -> JobRow:
+class PlaylistJob(SQLModel, table=True):
+    __tablename__ = "playlist_job"
+    collection_id: str = Field(primary_key=True)
+    video_id: str = Field(primary_key=True)
+    job_id: str
+    dispatched: bool = False
+
+
+def create_job(
+    target: str,
+    video_id: str,
+    level: str,
+    force: bool,
+    trigger: str,
+    *,
+    collection_id: str | None = None,
+) -> JobRow:
+    engine = get_engine()
+    if collection_id:
+        PlaylistJob.__table__.create(engine, checkfirst=True)
+        with Session(engine) as session:
+            link = session.get(PlaylistJob, (collection_id, video_id))
+            if link:
+                job = session.get(JobRow, link.job_id)
+                assert job is not None
+                return job
     now = _now()
     job = JobRow(
         id=f"j_{new_ulid()}",
@@ -53,9 +80,22 @@ def create_job(target: str, video_id: str, level: str, force: bool, trigger: str
         created_at=now,
         updated_at=now,
     )
-    with Session(get_engine()) as s:
+    with Session(engine) as s:
         s.add(job)
-        s.commit()
+        if collection_id:
+            s.add(PlaylistJob(collection_id=collection_id, video_id=video_id, job_id=job.id))
+        try:
+            s.commit()
+        except IntegrityError:
+            s.rollback()
+            if not collection_id:
+                raise
+            link = s.get(PlaylistJob, (collection_id, video_id))
+            if link is None:
+                raise
+            existing = s.get(JobRow, link.job_id)
+            assert existing is not None
+            return existing
         s.refresh(job)
     return job
 
@@ -124,6 +164,36 @@ def playlist_video_ids(playlist_id: str, *, collection_id: str | None = None) ->
         Target(TargetKind.PLAYLIST, playlist_id), collection_id=collection_id
     )
     return ids[: cfg.collect.playlist_max_videos]
+
+
+def playlist_job_dispatched(collection_id: str, video_id: str) -> bool:
+    with Session(get_engine()) as session:
+        link = session.get(PlaylistJob, (collection_id, video_id))
+        assert link is not None
+        job = session.get(JobRow, link.job_id)
+        assert job is not None
+        return link.dispatched or job.status != "queued"
+
+
+def dispatch_playlist_job(collection_id: str, video_id: str, job_id: str) -> bool:
+    path = data_dir() / "locks" / f"playlist-job-{job_id}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if playlist_job_dispatched(collection_id, video_id):
+            return False
+        start(job_id)
+        mark_playlist_job_dispatched(collection_id, video_id)
+        return True
+
+
+def mark_playlist_job_dispatched(collection_id: str, video_id: str) -> None:
+    with Session(get_engine()) as session:
+        link = session.get(PlaylistJob, (collection_id, video_id))
+        assert link is not None
+        link.dispatched = True
+        session.add(link)
+        session.commit()
 
 
 def start(job_id: str) -> None:

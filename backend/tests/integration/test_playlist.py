@@ -151,6 +151,85 @@ def test_apify_playlist_without_header_recovers(client, dotenv, monkeypatch, amb
         assert sum(r.method == "POST" for r in requests) == 2
 
 
+@pytest.mark.parametrize("fail_step", ["create", "start"])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_playlist_retries_job_dispatch_without_duplicates(
+    client, dotenv, monkeypatch, fail_step, explicit
+):
+    import httpx2
+    from sqlmodel import Session, select
+
+    from h4wk.collectors.providers import apify
+    from h4wk.core.config_models import SourcesConfig
+    from h4wk.core.db import JobRow, get_engine
+    from h4wk.core.settings import save_sources
+
+    dotenv["APIFY_API_TOKEN"] = "fake-token"
+    save_sources(SourcesConfig.model_validate({"sources": {"apify": {"enabled": True}}}))
+    posts = []
+
+    def handler(request):
+        if request.method == "POST":
+            posts.append(1)
+            return httpx2.Response(201, json={"data": {"id": f"run{len(posts)}"}})
+        if "/actor-runs/" in request.url.path:
+            return httpx2.Response(
+                200, json={"data": {"status": "SUCCEEDED", "defaultDatasetId": "ds"}}
+            )
+        return httpx2.Response(
+            200,
+            json=[{"id": v, "channelId": "UCfake"} for v in IDS[:2]],
+            headers={
+                "x-apify-pagination-total": "2",
+                "x-apify-pagination-offset": "0",
+                "x-apify-pagination-count": "2",
+            },
+        )
+
+    http = httpx2.Client(transport=httpx2.MockTransport(handler))
+    original = apify.Apify
+    monkeypatch.setattr(apify, "Apify", lambda token: original(token, client=http))
+    monkeypatch.setattr(registry, "COLLECTORS", {"apify": apify.from_config})
+    create = pipeline.create_job
+    starts = []
+    failure = [True]
+
+    def create_job(target, video_id, level, force, trigger, **kwargs):
+        if fail_step == "create" and video_id == IDS[1] and failure[0]:
+            failure[0] = False
+            raise RuntimeError("create failed")
+        return create(target, video_id, level, force, trigger, **kwargs)
+
+    def start(job_id):
+        with Session(get_engine()) as session:
+            job = session.get(JobRow, job_id)
+            if fail_step == "start" and job.video_id == IDS[1] and failure[0]:
+                failure[0] = False
+                raise RuntimeError("start failed")
+        starts.append(job_id)
+
+    monkeypatch.setattr(pipeline, "create_job", create_job)
+    monkeypatch.setattr(pipeline, "start", start)
+    headers = {"Idempotency-Key": "same"} if explicit else {}
+    with pytest.raises(RuntimeError):
+        client.post("/api/collect", json={"url": PLAYLIST}, headers=headers)
+    response = client.post("/api/collect", json={"url": PLAYLIST}, headers=headers)
+    assert response.status_code == 202
+    jobs = response.json()
+    assert [j["video_id"] for j in jobs] == IDS[:2]
+    assert len(posts) == 1 and len(starts) == len(set(starts)) == 2
+    with Session(get_engine()) as session:
+        assert len(session.exec(select(JobRow)).all()) == 2
+    if explicit:
+        replay = client.post("/api/collect", json={"url": PLAYLIST}, headers=headers)
+        assert [j["id"] for j in replay.json()] == [j["id"] for j in jobs]
+        assert len(posts) == 1 and len(starts) == 2
+    else:
+        again = client.post("/api/collect", json={"url": PLAYLIST})
+        assert again.status_code == 202 and len(posts) == 2
+        assert not ({j["id"] for j in jobs} & {j["id"] for j in again.json()})
+
+
 def test_playlist_makes_one_job_per_video(client: TestClient, source, data_dir: Path) -> None:
     r = client.post("/api/collect", json={"url": PLAYLIST})
     assert r.status_code == 202, r.text

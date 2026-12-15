@@ -105,6 +105,7 @@ def collect(
         target = parse_target(body.url)
     except ValueError as e:
         raise reject(400, str(e)) from None
+    collection_id: str | None = None
     if target.kind == TargetKind.VIDEO:
         videos = [(target.url, target.id)]
         extra: dict[str, str] = {}
@@ -118,8 +119,6 @@ def collect(
                 ).hexdigest()
                 collection_id = f"playlist:{identity}"
             ids = pipeline.playlist_video_ids(target.id, collection_id=collection_id)
-            if idempotency_key is None:
-                _finish_playlist_attempt(actor, target.id, collection_id)
         except Exception as e:
             raise reject(502, f"could not list playlist videos: {e}") from None
         if not ids:
@@ -133,13 +132,22 @@ def collect(
         )
     jobs = []
     for url, video_id in videos:
-        job = pipeline.create_job(url, video_id, body.level, body.force, actor)
-        audit.log(actor, "job.create", job.id, {"url": url, "level": body.level, **extra})
-        pipeline.start(job.id)
+        if collection_id:
+            job = pipeline.create_job(
+                url, video_id, body.level, body.force, actor, collection_id=collection_id
+            )
+            if pipeline.dispatch_playlist_job(collection_id, video_id, job.id):
+                audit.log(actor, "job.create", job.id, {"url": url, "level": body.level, **extra})
+        else:
+            job = pipeline.create_job(url, video_id, body.level, body.force, actor)
+            audit.log(actor, "job.create", job.id, {"url": url, "level": body.level, **extra})
+            pipeline.start(job.id)
         with Session(pipeline.get_engine()) as s:
             row = s.get(JobRow, job.id)
             assert row is not None
             jobs.append(Job.of(row))
+    if collection_id and idempotency_key is None:
+        _finish_playlist_attempt(actor, target.id, collection_id)
     return jobs
 
 
