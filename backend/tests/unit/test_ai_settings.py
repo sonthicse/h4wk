@@ -1,4 +1,6 @@
 import httpx2
+import pytest
+from sqlmodel import Session
 
 from h4wk.analysis import providers as adapter
 from h4wk.core import ai_settings
@@ -53,4 +55,34 @@ def test_cooldown(data_dir):
     ai_settings.update_cooldowns(
         [{"provider": "onejev", "paused_until": "2099-01-01T00:00:00+00:00"}]
     )
+    assert ai_settings.providers()[0].paused
+    ai_settings.update_cooldowns(
+        [{"provider": "onejev", "paused_until": "2098-01-01T00:00:00+00:00"}]
+    )
+    with Session(ai_settings.get_engine()) as session:
+        assert session.get(ai_settings.AICooldownRow, "onejev").paused_until.year == 2099
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_test_endpoint_respects_cooldown(client, monkeypatch, status):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx2.Response(status, headers={"Retry-After": "3600"})
+
+    real_ask = adapter.ask
+
+    def fake_ask(*args, **kwargs):
+        with httpx2.Client(transport=httpx2.MockTransport(handler)) as http:
+            return real_ask(*args, **kwargs, client=http)
+
+    monkeypatch.setattr(adapter, "ask", fake_ask)
+    response = client.post("/api/settings/ai/onejev/test")
+    assert response.status_code == 200
+    assert not response.json()["text"]["ok"] and not response.json()["image"]["ok"]
+    assert len(requests) == 1
+    response = client.post("/api/settings/ai/onejev/test")
+    assert response.status_code == 200
+    assert len(requests) == 1
     assert ai_settings.providers()[0].paused

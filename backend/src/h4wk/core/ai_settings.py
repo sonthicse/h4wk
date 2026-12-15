@@ -2,6 +2,8 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import Field, model_validator
+from sqlalchemy import func
+from sqlalchemy.dialects.sqlite import insert
 from sqlmodel import Field as SqlField
 from sqlmodel import Session, SQLModel
 
@@ -103,9 +105,17 @@ def update_cooldowns(attempts: list[dict]) -> None:
                 parsed = datetime.fromisoformat(until)
                 if parsed.tzinfo is None:
                     raise ValueError("Cooldown must include timezone")
-                session.add(AICooldownRow(provider=name, paused_until=parsed.astimezone(UTC)))
-            elif not attempt.get("error"):
-                row = session.get(AICooldownRow, name)
-                if row:
-                    session.delete(row)
+                stmt = insert(AICooldownRow).values(
+                    provider=name, paused_until=parsed.astimezone(UTC)
+                )
+                session.execute(
+                    stmt.on_conflict_do_update(
+                        index_elements=[AICooldownRow.provider],
+                        set_={
+                            "paused_until": func.max(
+                                AICooldownRow.paused_until, stmt.excluded.paused_until
+                            )
+                        },
+                    )
+                )
         session.commit()

@@ -230,12 +230,15 @@ def put_ai(body: ai_settings.AISettings, actor: ActorDep) -> ai_settings.AISetti
 @router.post("/ai/{provider}/test")
 def test_ai(provider: Literal["onejev", "jev"], actor: ActorDep) -> AITestResult:
     selected = next(p for p in ai_settings.providers() if p.provider == provider)
-    selected = replace(selected, enabled=True, paused=False, images=True)
+    selected = replace(selected, enabled=True, images=True)
     questions = {"test": {"type": "noul", "instructions": "Is the image white?"}}
     image = BytesIO()
     Image.new("RGB", (1, 1), "white").save(image, format="JPEG")
     results = []
     for images in ((), (image.getvalue(),)):
+        if next(p for p in ai_settings.providers() if p.provider == provider).paused:
+            results.append(TestResult(ok=False, detail="AI provider is paused"))
+            continue
         start = perf_counter()
         try:
             result = ai_provider.ask([selected], {}, questions, images=images, retries=0)
