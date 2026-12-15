@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import text
+from sqlalchemy import Connection, Engine, text
 from sqlmodel import Field, Session, SQLModel, select
 
 from h4wk.core.db import get_engine
@@ -101,15 +101,21 @@ class NotFound(Exception):
 
 def _engine():
     engine = get_engine()
-    # get_engine có thể đã được tạo trước khi module này được import.
-    for table in (
-        AlertRow.__table__,
-        CleanVideoVersionRow.__table__,
-        AlertFindingRow.__table__,
-        AlertDecisionRow.__table__,
-    ):
-        table.create(engine, checkfirst=True)
+    ensure_schema(engine)
     return engine
+
+
+def ensure_schema(engine: Engine) -> None:
+    # Engine có thể đã được tạo trước khi module này được import.
+    with engine.begin() as conn:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        for table in (
+            AlertRow.__table__,
+            CleanVideoVersionRow.__table__,
+            AlertFindingRow.__table__,
+            AlertDecisionRow.__table__,
+        ):
+            table.create(conn, checkfirst=True)
 
 
 def _lock(session: Session) -> None:
@@ -165,6 +171,78 @@ def current_version(video_id: str) -> int:
         row = session.get(AlertRow, video_id)
         clean = session.get(CleanVideoVersionRow, video_id) if row is None else None
         return row.version if row else clean.version if clean else 0
+
+
+def version_in(conn: Connection, video_id: str) -> int:
+    with Session(bind=conn) as session:
+        row = session.get(AlertRow, video_id)
+        clean = session.get(CleanVideoVersionRow, video_id) if row is None else None
+        return row.version if row else clean.version if clean else 0
+
+
+def apply_comment(
+    conn: Connection,
+    video_id: str,
+    comment_id: str,
+    findings: list[FindingInput],
+    expected_version: int,
+) -> None:
+    """Thay kết quả một bình luận trong giao dịch do bên gọi quản lý."""
+    inputs = {f.key: f for f in findings}
+    if len(inputs) != len(findings) or any(
+        f.source_kind != "comment" or f.source_id != comment_id for f in findings
+    ):
+        raise ValueError("Invalid comment findings")
+    with Session(bind=conn) as session:
+        row = _row(session, video_id, expected_version)
+        if row is None:
+            clean = session.get(CleanVideoVersionRow, video_id)
+            if not findings:
+                if clean is None:
+                    clean = CleanVideoVersionRow(video_id=video_id, version=0)
+                clean.version += 1
+                session.add(clean)
+                session.flush()
+                return
+            row = AlertRow(video_id=video_id, version=expected_version)
+            session.add(row)
+            if clean is not None:
+                session.delete(clean)
+        existing = {
+            f.key: f
+            for f in session.exec(
+                select(AlertFindingRow).where(AlertFindingRow.video_id == video_id)
+            ).all()
+        }
+        for key, old in existing.items():
+            source = FindingInput.model_validate_json(old.data)
+            if (
+                source.source_kind == "comment"
+                and source.source_id == comment_id
+                and key not in inputs
+            ):
+                old.active = False
+                session.add(old)
+        new_severities = []
+        for key, finding in inputs.items():
+            old = existing.get(key)
+            if old is None:
+                old = AlertFindingRow(video_id=video_id, key=key, data=finding.model_dump_json())
+                new_severities.append(finding.severity)
+            else:
+                if not old.active:
+                    new_severities.append(finding.severity)
+                old.active = True
+                old.data = finding.model_dump_json()
+            session.add(old)
+        if row.status != "pending" and any(
+            row.reviewed_severity is None or _ORDER[s] > _ORDER[row.reviewed_severity]
+            for s in new_severities
+        ):
+            row.status = "pending"
+        row.version += 1
+        session.add(row)
+        session.flush()
 
 
 def detail(video_id: str) -> Alert | None:
