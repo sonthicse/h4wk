@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
+from h4wk.alerts.service import FindingInput
 from h4wk.analysis.models import EntityHit, Finding, ReviewDecision
 from h4wk.collectors.models import Cap, CollectLevel, Normalized
 from h4wk.core.config import REPO_ROOT
@@ -15,6 +16,24 @@ from h4wk.core.config_models import SourcesConfig, WatchlistConfig, load_toml
 from h4wk.core.entities import EntitiesConfig, Entity
 from h4wk.evidence.models import Manifest
 from h4wk.media.timeline import Timeline
+
+
+def test_alert_finding_contract():
+    sample = dict(
+        source_kind="comment",
+        source_id="c1",
+        location="body",
+        content="text",
+        entity=None,
+        category="hate",
+        severity="critical",
+    )
+    assert FindingInput(**sample).severity == "critical"
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        FindingInput(**sample, unexpected=True)
+    with pytest.raises(ValidationError, match="severity"):
+        FindingInput(**{**sample, "severity": "unknown"})
+
 
 SHA = "a" * 64
 FID = "f_01JD3Z8K5Q6R7S8T9V0W1X2Y3Z"

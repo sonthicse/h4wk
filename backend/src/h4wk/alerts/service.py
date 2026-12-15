@@ -1,0 +1,253 @@
+import hashlib
+import json
+from datetime import datetime
+from typing import Literal
+
+from sqlalchemy import text
+from sqlmodel import Field, Session, SQLModel, select
+
+from h4wk.core.db import get_engine
+from h4wk.core.types import VN_TZ, Actor, Contract, VnDatetime
+
+Severity = Literal["low", "medium", "high", "critical"]
+Status = Literal["pending", "confirmed", "false_positive", "needs_evidence"]
+DecisionStatus = Literal["confirmed", "false_positive", "needs_evidence"]
+_ORDER = {name: index for index, name in enumerate(("low", "medium", "high", "critical"))}
+
+
+class FindingInput(Contract):
+    source_kind: str
+    source_id: str
+    location: str
+    content: str
+    entity: str | None
+    category: str
+    severity: Severity
+
+    @property
+    def key(self) -> str:
+        identity = [
+            self.source_kind,
+            self.source_id,
+            self.location,
+            self.content,
+            self.entity,
+            self.category,
+        ]
+        return hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+class FindingView(Contract):
+    key: str
+    finding: FindingInput
+    false_positive: bool
+
+
+class Decision(Contract):
+    status: DecisionStatus
+    by: Actor
+    at: VnDatetime
+    note: str
+    severity: Severity | None
+
+
+class Alert(Contract):
+    video_id: str
+    version: int
+    status: Status
+    severity: Severity | None
+    active: bool
+    findings: list[FindingView]
+    decisions: list[Decision]
+
+
+class AlertRow(SQLModel, table=True):
+    __tablename__ = "alerts_v2"
+    video_id: str = Field(primary_key=True)
+    version: int = 0
+    status: str = "pending"
+    reviewed_severity: str | None = None
+
+
+class AlertFindingRow(SQLModel, table=True):
+    __tablename__ = "alert_findings_v2"
+    video_id: str = Field(primary_key=True)
+    key: str = Field(primary_key=True)
+    data: str
+    false_positive: bool = False
+    active: bool = True
+
+
+class AlertDecisionRow(SQLModel, table=True):
+    __tablename__ = "alert_decisions_v2"
+    id: int | None = Field(default=None, primary_key=True)
+    video_id: str = Field(index=True)
+    data: str
+
+
+class Changed(Exception):
+    """Phiên bản đã thay đổi; API ánh xạ thành HTTP 409."""
+
+
+class NotFound(Exception):
+    pass
+
+
+def _engine():
+    engine = get_engine()
+    # get_engine có thể đã được tạo trước khi module này được import.
+    for table in (AlertRow.__table__, AlertFindingRow.__table__, AlertDecisionRow.__table__):
+        table.create(engine, checkfirst=True)
+    return engine
+
+
+def _lock(session: Session) -> None:
+    session.exec(text("BEGIN IMMEDIATE"))
+
+
+def _row(session: Session, video_id: str, version: int) -> AlertRow | None:
+    row = session.get(AlertRow, video_id)
+    if (row.version if row else 0) != version:
+        raise Changed(video_id)
+    return row
+
+
+def _view(session: Session, row: AlertRow) -> Alert:
+    findings = session.exec(
+        select(AlertFindingRow)
+        .where(
+            AlertFindingRow.video_id == row.video_id,
+            AlertFindingRow.active == True,  # noqa: E712
+        )
+        .order_by(AlertFindingRow.key)
+    ).all()
+    views = [
+        FindingView(
+            key=f.key,
+            finding=FindingInput.model_validate_json(f.data),
+            false_positive=f.false_positive,
+        )
+        for f in findings
+    ]
+    severity = max(
+        (f.finding.severity for f in views if not f.false_positive), key=_ORDER.get, default=None
+    )
+    history = session.exec(
+        select(AlertDecisionRow)
+        .where(AlertDecisionRow.video_id == row.video_id)
+        .order_by(AlertDecisionRow.id)
+    ).all()
+    return Alert(
+        video_id=row.video_id,
+        version=row.version,
+        status=row.status,
+        severity=severity,
+        active=bool(views),
+        findings=views,
+        decisions=[Decision.model_validate_json(d.data) for d in history],
+    )
+
+
+def detail(video_id: str) -> Alert | None:
+    with Session(_engine()) as session:
+        row = session.get(AlertRow, video_id)
+        return _view(session, row) if row else None
+
+
+def apply(
+    video_id: str, findings: list[FindingInput], expected_version: int, complete: bool
+) -> Alert | None:
+    inputs = {f.key: f for f in findings}
+    if len(inputs) != len(findings):
+        raise ValueError("Duplicate finding identity")
+    with Session(_engine()) as session:
+        _lock(session)
+        row = _row(session, video_id, expected_version)
+        if row is None:
+            if not findings:
+                return None
+            row = AlertRow(video_id=video_id)
+            session.add(row)
+        existing = {
+            f.key: f
+            for f in session.exec(
+                select(AlertFindingRow).where(AlertFindingRow.video_id == video_id)
+            ).all()
+        }
+        new_severities = []
+        if complete:
+            for key, old in existing.items():
+                if key not in inputs:
+                    old.active = False
+                    session.add(old)
+        for key, finding in inputs.items():
+            old = existing.get(key)
+            if old is None:
+                old = AlertFindingRow(video_id=video_id, key=key, data=finding.model_dump_json())
+                new_severities.append(finding.severity)
+            else:
+                if not old.active:
+                    new_severities.append(finding.severity)
+                old.active = True
+                old.data = finding.model_dump_json()
+            session.add(old)
+        if row.status != "pending" and any(
+            row.reviewed_severity is None or _ORDER[s] > _ORDER[row.reviewed_severity]
+            for s in new_severities
+        ):
+            row.status = "pending"
+        row.version += 1
+        session.add(row)
+        session.flush()
+        result = _view(session, row)
+        session.commit()
+        return result
+
+
+def decide(
+    video_id: str, status: DecisionStatus, actor: str, note: str, expected_version: int
+) -> Alert:
+    with Session(_engine()) as session:
+        _lock(session)
+        row = _row(session, video_id, expected_version)
+        if row is None:
+            raise NotFound(video_id)
+        before = _view(session, row)
+        decision = Decision(
+            status=status, by=actor, note=note, at=datetime.now(VN_TZ), severity=before.severity
+        )
+        if status == "false_positive":
+            for finding in session.exec(
+                select(AlertFindingRow).where(
+                    AlertFindingRow.video_id == video_id,
+                    AlertFindingRow.active == True,  # noqa: E712
+                )
+            ):
+                finding.false_positive = True
+                session.add(finding)
+        row.status = status
+        row.reviewed_severity = before.severity
+        row.version += 1
+        session.add(row)
+        session.add(AlertDecisionRow(video_id=video_id, data=decision.model_dump_json()))
+        session.flush()
+        result = _view(session, row)
+        session.commit()
+        return result
+
+
+def mark(video_id: str, key: str, false_positive: bool, expected_version: int) -> Alert:
+    with Session(_engine()) as session:
+        _lock(session)
+        row = _row(session, video_id, expected_version)
+        finding = session.get(AlertFindingRow, (video_id, key))
+        if row is None or finding is None or not finding.active:
+            raise NotFound(key)
+        finding.false_positive = false_positive
+        row.version += 1
+        session.add(finding)
+        session.add(row)
+        session.flush()
+        result = _view(session, row)
+        session.commit()
+        return result
