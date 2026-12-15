@@ -1,0 +1,178 @@
+import base64
+import ipaddress
+import math
+import socket
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from urllib.parse import urlsplit
+
+import httpx2
+
+
+@dataclass(frozen=True)
+class Provider:
+    provider: str
+    model: str
+    endpoint: str = ""
+    enabled: bool = True
+    paused: bool = False
+    images: bool = False
+    secret: str | None = field(default=None, repr=False)
+
+
+@dataclass
+class Result:
+    reply: dict
+    provider: str
+    model: str
+    attempts: list[dict]
+
+
+class ProviderFailure(Exception):
+    def __init__(self, attempts):
+        super().__init__("No AI provider succeeded")
+        self.attempts = attempts
+
+
+def _local_url(endpoint):
+    url = urlsplit(endpoint)
+    if url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password:
+        raise ValueError("Invalid OneJev endpoint")
+    if url.query or url.fragment or url.port == 8000:
+        raise ValueError("Invalid OneJev endpoint")
+    if url.hostname != "localhost":
+        try:
+            addresses = [ipaddress.ip_address(url.hostname)]
+        except ValueError:
+            addresses = [
+                ipaddress.ip_address(a[4][0])
+                for a in socket.getaddrinfo(url.hostname, url.port or 80, type=socket.SOCK_STREAM)
+            ]
+        if not addresses or any(not (a.is_private or a.is_loopback) for a in addresses):
+            raise ValueError("OneJev endpoint must be local or LAN")
+    return endpoint.rstrip("/") + "/v1/systemone"
+
+
+def _validate(reply, questions):
+    if not isinstance(reply, dict) or not isinstance(reply.get("answers"), dict):
+        raise ValueError("Invalid AI response")
+    if not isinstance(reply.get("model"), str) or not reply["model"].strip():
+        raise ValueError("Invalid AI model")
+    for name, question in questions.items():
+        answer = reply["answers"].get(name)
+        if not isinstance(answer, dict):
+            raise ValueError("Missing AI answer")
+        kind = question["type"]
+        if kind == "choice":
+            probabilities = answer.get("probabilities")
+            if not isinstance(probabilities, dict) or set(probabilities) != set(
+                question["criteria"]
+            ):
+                raise ValueError("Invalid AI choice")
+            values = probabilities.values()
+        elif kind in {"noul", "score"}:
+            values = [answer.get(kind)]
+        else:
+            raise ValueError("Unsupported question type")
+        upper = len(question["criteria"]) - 1 if kind == "score" else 1
+        if any(
+            type(value) not in (float, int) or not math.isfinite(value) or not 0 <= value <= upper
+            for value in values
+        ):
+            raise ValueError("Invalid AI answer")
+
+
+def _delay(value):
+    try:
+        delay = float(value)
+    except (TypeError, ValueError):
+        try:
+            delay = (parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds()
+        except (TypeError, ValueError, OverflowError):
+            delay = 1
+    return max(0, min(delay, 30)) if math.isfinite(delay) else 1
+
+
+def ask(providers, state, questions, *, images=(), client=None, retries=2):
+    attempts = []
+    own_client = client is None
+    client = client or httpx2.Client(timeout=60, follow_redirects=False)
+    try:
+        for provider in providers:
+            if not provider.enabled or provider.paused or (images and not provider.images):
+                continue
+            started = time.monotonic()
+            record = {"provider": provider.provider, "model": provider.model, "requests": 0}
+            attempts.append(record)
+            try:
+                if provider.provider == "jev":
+                    if not provider.secret:
+                        raise ValueError("Missing Jev secret")
+                    url = "https://api.typesafe.ai/v1/systemone"
+                    headers = {"Authorization": f"Bearer {provider.secret}"}
+                elif provider.provider == "onejev":
+                    url = _local_url(provider.endpoint)
+                    headers = {}
+                else:
+                    raise ValueError("Unknown AI provider")
+                body = {"model": provider.model, "state": state, "questions": questions}
+                if images:
+                    encoded = [base64.b64encode(image).decode("ascii") for image in images]
+                    if provider.provider == "jev":
+                        assets = {
+                            f"<image-{i}>": {"type": "image", "format": "jpeg", "data_base64": data}
+                            for i, data in enumerate(encoded, 1)
+                        }
+                        headers["TypeSafe-Danger-Zone-Images"] = "true"
+                        body.update(assets=assets, state=[*assets, state])
+                    else:
+                        body.update(
+                            media=[
+                                {"type": "image", "data": f"data:image/jpeg;base64,{data}"}
+                                for data in encoded
+                            ],
+                            state=[*[f"<image:{i}>" for i in range(1, len(encoded) + 1)], state],
+                        )
+                limit = max(0, min(retries, 5))
+                record["calls"] = []
+                for attempt in range(limit + 1):
+                    record["requests"] += 1
+                    call = {"elapsed_ms": 0}
+                    record["calls"].append(call)
+                    call_started = time.monotonic()
+                    try:
+                        request = client.build_request("POST", url, json=body, headers=headers)
+                        if provider.provider == "onejev":
+                            request.headers.pop("authorization", None)
+                        response = client.send(request, auth=None, follow_redirects=False)
+                        call["status"] = response.status_code
+                        if response.status_code in {429, 500, 502, 503, 504} and attempt < limit:
+                            call["error"] = f"HTTP {response.status_code}"
+                            time.sleep(_delay(response.headers.get("retry-after")))
+                            continue
+                        response.raise_for_status()
+                        reply = response.json()
+                        _validate(reply, questions)
+                        call["usage"] = reply.get("usage")
+                        record.update(model=reply["model"], usage=reply.get("usage"))
+                        return Result(reply, provider.provider, reply["model"], attempts)
+                    except httpx2.TransportError:
+                        call["error"] = "AI connection failed"
+                        if attempt < limit:
+                            continue
+                        raise
+                    except (httpx2.HTTPError, ValueError, KeyError, TypeError):
+                        call["error"] = "AI request failed or returned invalid response"
+                        raise
+                    finally:
+                        call["elapsed_ms"] = round((time.monotonic() - call_started) * 1000)
+            except (httpx2.HTTPError, ValueError, KeyError, TypeError, OSError):
+                record["error"] = "AI request failed or returned invalid response"
+            finally:
+                record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+        raise ProviderFailure(attempts)
+    finally:
+        if own_client:
+            client.close()
