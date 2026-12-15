@@ -24,7 +24,7 @@ def test_init_copies_examples_to_toml(tmp_path: Path) -> None:
     config_dir = tmp_path / "config"
     _make_examples(config_dir)
     init_workspace(data_dir=tmp_path / "data", config_dir=config_dir)
-    assert (config_dir / "sources.toml").read_text(encoding="utf-8") == "# mẫu sources\n"
+    assert not (config_dir / "sources.toml").exists()
     assert (config_dir / "ai.toml").read_text(encoding="utf-8") == "# mẫu ai\n"
     assert not (config_dir / "entities.toml").exists()
 
@@ -33,8 +33,10 @@ def test_init_does_not_overwrite_existing_toml(tmp_path: Path) -> None:
     config_dir = tmp_path / "config"
     _make_examples(config_dir)
     (config_dir / "ai.toml").write_text("# cấu hình thật\n", encoding="utf-8")
+    (config_dir / "sources.toml").write_text("# nguồn cũ\n", encoding="utf-8")
     init_workspace(data_dir=tmp_path / "data", config_dir=config_dir)
     assert (config_dir / "ai.toml").read_text(encoding="utf-8") == "# cấu hình thật\n"
+    assert (config_dir / "sources.toml").read_text(encoding="utf-8") == "# nguồn cũ\n"
 
 
 def test_stop_kills_stubborn_worker() -> None:
