@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { UnauthorizedError } from '@/api/client'
 import AppLayout from '@/components/AppLayout'
 import RequireLogin from '@/components/RequireLogin'
+import AlertsPage from '@/pages/AlertsPage'
 import CapturePage from '@/pages/CapturePage'
 import CollectPage from '@/pages/CollectPage'
 import DashboardPage from '@/pages/DashboardPage'
@@ -40,6 +41,7 @@ export default function App() {
             <Route element={<AppLayout />}>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/alerts" element={<AlertsPage />} />
               <Route path="/collect" element={<CollectPage />} />
               <Route path="/findings" element={<FindingsPage />} />
               <Route path="/review" element={<ReviewQueuePage />} />

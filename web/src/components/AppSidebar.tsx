@@ -26,6 +26,7 @@ import {
 
 const nav = [
   { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboardIcon },
+  { path: '/alerts', label: 'Alerts', icon: FlagIcon },
   { path: '/collect', label: 'Collect', icon: DownloadIcon },
   { path: '/videos', label: 'Videos', icon: VideoIcon },
   { path: '/findings', label: 'Findings', icon: FlagIcon },
