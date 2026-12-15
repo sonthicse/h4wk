@@ -1,0 +1,8 @@
+{
+  "video_id": "h4wkDemo001",
+  "language": "asr-vi",
+  "transcript": [
+    {"text": "Xin chào", "start": 1.0, "duration": 2.5},
+    {"text": "Thử nghiệm", "start": 4.0, "duration": 1.0}
+  ]
+}

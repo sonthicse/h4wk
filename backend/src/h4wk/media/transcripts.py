@@ -15,6 +15,7 @@ TRANSCRIPT_PRIORITY = [
     TranscriptKind.STT,
     TranscriptKind.AUTO,
     TranscriptKind.SUPADATA_AI,
+    TranscriptKind.UNKNOWN,
 ]
 
 

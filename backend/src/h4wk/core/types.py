@@ -79,3 +79,4 @@ class TranscriptKind(StrEnum):
     AUTO = "auto"
     SUPADATA_AI = "supadata_ai"
     STT = "stt"
+    UNKNOWN = "unknown"
