@@ -5,7 +5,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel
-from sqlmodel import Session, select
+from sqlalchemy import delete
+from sqlalchemy.dialects.sqlite import insert
+from sqlmodel import Field, Session, SQLModel, select
 
 from h4wk.analysis.models import Finding
 from h4wk.api.deps import current_actor
@@ -20,6 +22,43 @@ from h4wk.jobs import pipeline
 router = APIRouter(tags=["jobs"])
 SessionDep = Annotated[Session, Depends(get_session)]
 ActorDep = Annotated[str, Depends(current_actor)]
+
+
+class PlaylistAttempt(SQLModel, table=True):
+    __tablename__ = "playlist_attempt"
+    actor: str = Field(primary_key=True)
+    playlist_id: str = Field(primary_key=True)
+    collection_id: str
+
+
+def _playlist_attempt(actor: str, playlist_id: str) -> str:
+    engine = pipeline.get_engine()
+    PlaylistAttempt.__table__.create(engine, checkfirst=True)
+    with Session(engine) as session:
+        statement = (
+            insert(PlaylistAttempt)
+            .values(actor=actor, playlist_id=playlist_id, collection_id=f"playlist:{new_ulid()}")
+            .on_conflict_do_update(
+                index_elements=["actor", "playlist_id"],
+                set_={"collection_id": PlaylistAttempt.collection_id},
+            )
+            .returning(PlaylistAttempt.collection_id)
+        )
+        collection_id = session.execute(statement).scalar_one()
+        session.commit()
+        return collection_id
+
+
+def _finish_playlist_attempt(actor: str, playlist_id: str, collection_id: str) -> None:
+    with Session(pipeline.get_engine()) as session:
+        session.execute(
+            delete(PlaylistAttempt).where(
+                PlaylistAttempt.actor == actor,
+                PlaylistAttempt.playlist_id == playlist_id,
+                PlaylistAttempt.collection_id == collection_id,
+            )
+        )
+        session.commit()
 
 
 class CollectBody(BaseModel):
@@ -71,9 +110,16 @@ def collect(
         extra: dict[str, str] = {}
     elif target.kind == TargetKind.PLAYLIST:
         try:
-            key = idempotency_key or new_ulid()
-            identity = hashlib.sha256(f"{actor}\0{target.id}\0{key}".encode()).hexdigest()
-            ids = pipeline.playlist_video_ids(target.id, collection_id=f"playlist:{identity}")
+            if idempotency_key is None:
+                collection_id = _playlist_attempt(actor, target.id)
+            else:
+                identity = hashlib.sha256(
+                    f"{actor}\0{target.id}\0{idempotency_key}".encode()
+                ).hexdigest()
+                collection_id = f"playlist:{identity}"
+            ids = pipeline.playlist_video_ids(target.id, collection_id=collection_id)
+            if idempotency_key is None:
+                _finish_playlist_attempt(actor, target.id, collection_id)
         except Exception as e:
             raise reject(502, f"could not list playlist videos: {e}") from None
         if not ids:

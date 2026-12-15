@@ -94,6 +94,63 @@ def test_apify_playlist_resume(client, dotenv, monkeypatch):
     assert sum(r.method == "POST" for r in requests) == 1
 
 
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_apify_playlist_without_header_recovers(client, dotenv, monkeypatch, ambiguous):
+    import httpx2
+
+    from h4wk.collectors.providers import apify
+    from h4wk.core.config_models import SourcesConfig
+    from h4wk.core.settings import save_sources
+
+    dotenv["APIFY_API_TOKEN"] = "fake-token"
+    save_sources(SourcesConfig.model_validate({"sources": {"apify": {"enabled": True}}}))
+    requests = []
+    interrupted = False
+
+    def handler(request):
+        nonlocal interrupted
+        requests.append(request)
+        if request.method == "POST":
+            if ambiguous:
+                raise httpx2.ReadTimeout("unknown")
+            return httpx2.Response(
+                201, json={"data": {"id": f"run{sum(r.method == 'POST' for r in requests)}"}}
+            )
+        if "/actor-runs/" in request.url.path:
+            if not interrupted:
+                interrupted = True
+                raise RuntimeError("aborted")
+            return httpx2.Response(
+                200, json={"data": {"status": "SUCCEEDED", "defaultDatasetId": "ds"}}
+            )
+        return httpx2.Response(
+            200,
+            json=[{"id": IDS[0], "channelId": "UCfake"}],
+            headers={
+                "x-apify-pagination-total": "1",
+                "x-apify-pagination-offset": "0",
+                "x-apify-pagination-count": "1",
+            },
+        )
+
+    http = httpx2.Client(transport=httpx2.MockTransport(handler))
+    original = apify.Apify
+    monkeypatch.setattr(apify, "Apify", lambda token: original(token, client=http))
+    monkeypatch.setattr(registry, "COLLECTORS", {"apify": apify.from_config})
+    monkeypatch.setattr(pipeline, "start", lambda _: None)
+    first = client.post("/api/collect", json={"url": PLAYLIST})
+    assert first.status_code == 502
+    second = client.post("/api/collect", json={"url": PLAYLIST})
+    assert sum(r.method == "POST" for r in requests) == 1
+    if ambiguous:
+        assert second.status_code == 502
+    else:
+        assert second.status_code == 202 and second.json()[0]["video_id"] == IDS[0]
+        third = client.post("/api/collect", json={"url": PLAYLIST})
+        assert third.status_code == 202
+        assert sum(r.method == "POST" for r in requests) == 2
+
+
 def test_playlist_makes_one_job_per_video(client: TestClient, source, data_dir: Path) -> None:
     r = client.post("/api/collect", json={"url": PLAYLIST})
     assert r.status_code == 202, r.text
