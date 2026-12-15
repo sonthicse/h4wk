@@ -7,6 +7,82 @@ import pytest
 from h4wk.analysis.providers import Provider, ProviderFailure, ask
 
 QUESTIONS = {"safe": {"type": "noul", "instructions": "Is it safe?"}}
+CHOICE = {"target": {"type": "choice", "criteria": {"none": "none", "other": "other"}}}
+
+
+@pytest.mark.parametrize("choice", [None, 1, [], "missing"])
+def test_invalid_choice_triggers_fallback(choice):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        answer = {"probabilities": {"none": 1, "other": 0}}
+        if choice is not None:
+            answer["choice"] = choice
+        if len(calls) == 2:
+            answer["choice"] = "none"
+        return httpx2.Response(200, json={"answers": {"target": answer}})
+
+    client = httpx2.Client(transport=httpx2.MockTransport(handler))
+    result = ask(
+        [
+            Provider("onejev", "local", "http://localhost:9000"),
+            Provider("jev", "cloud", secret="fake"),
+        ],
+        {},
+        CHOICE,
+        client=client,
+    )
+    assert len(calls) == 2
+    assert result.reply["answers"]["target"]["choice"] == "none"
+
+
+def test_valid_negative_choice_stops_fallback():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx2.Response(
+            200,
+            json={
+                "answers": {"target": {"choice": "none", "probabilities": {"none": 1, "other": 0}}}
+            },
+        )
+
+    client = httpx2.Client(transport=httpx2.MockTransport(handler))
+    result = ask(
+        [
+            Provider("onejev", "local", "http://localhost:9000"),
+            Provider("jev", "cloud", secret="fake"),
+        ],
+        {},
+        CHOICE,
+        client=client,
+    )
+    assert len(calls) == 1
+    assert result.reply["answers"]["target"]["choice"] == "none"
+
+
+def test_huge_integer_answer_triggers_fallback():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        value = 10**400 if len(calls) == 1 else 0
+        return httpx2.Response(200, json={"answers": {"safe": {"noul": value}}})
+
+    client = httpx2.Client(transport=httpx2.MockTransport(handler))
+    result = ask(
+        [
+            Provider("onejev", "local", "http://localhost:9000"),
+            Provider("jev", "cloud", secret="fake"),
+        ],
+        {},
+        QUESTIONS,
+        client=client,
+    )
+    assert len(calls) == 2
+    assert result.reply["answers"]["safe"]["noul"] == 0
 
 
 def test_negative_is_valid_and_stops_fallback():

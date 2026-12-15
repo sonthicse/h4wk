@@ -67,8 +67,12 @@ def _validate(reply, questions):
         kind = question["type"]
         if kind == "choice":
             probabilities = answer.get("probabilities")
-            if not isinstance(probabilities, dict) or set(probabilities) != set(
-                question["criteria"]
+            choice = answer.get("choice")
+            if (
+                not isinstance(probabilities, dict)
+                or set(probabilities) != set(question["criteria"])
+                or not isinstance(choice, str)
+                or choice not in question["criteria"]
             ):
                 raise ValueError("Invalid AI choice")
             values = probabilities.values()
@@ -78,7 +82,7 @@ def _validate(reply, questions):
             raise ValueError("Unsupported question type")
         upper = len(question["criteria"]) - 1 if kind == "score" else 1
         if any(
-            type(value) not in (float, int) or not math.isfinite(value) or not 0 <= value <= upper
+            type(value) not in (float, int) or not 0 <= value <= upper or not math.isfinite(value)
             for value in values
         ):
             raise ValueError("Invalid AI answer")
