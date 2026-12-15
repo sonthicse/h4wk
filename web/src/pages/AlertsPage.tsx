@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router'
 import { decideAlert, getAlert, listAlerts, markFinding, type Alert, type AlertFilters, type AlertStatus, type Severity } from '@/api/alerts'
 import { ApiError } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
@@ -44,7 +44,7 @@ function AlertDetail({ alert }: { alert: Alert }) {
   return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h2 className="text-xl font-semibold break-all">{alert.video_id}</h2><p className="text-sm text-muted-foreground">Version {alert.version} · {label(alert.status)} · {label(alert.severity)}</p></div>
-      <Button asChild variant="outline"><Link to={`/videos/${encodeURIComponent(alert.video_id)}`} onClick={() => { try { sessionStorage.setItem('alerts-scroll', String(window.scrollY)) } catch { /* Không chặn điều hướng khi storage không khả dụng. */ } }}>Open Video</Link></Button>
+      <Button asChild variant="outline"><Link to={`/videos/${encodeURIComponent(alert.video_id)}`} onClick={() => { try { sessionStorage.setItem('alerts-scroll', JSON.stringify({ url: window.location.pathname + window.location.search, y: window.scrollY })) } catch { /* Không chặn điều hướng khi storage không khả dụng. */ } }}>Open Video</Link></Button>
     </div>
     <section className="space-y-3"><h3 className="font-semibold">Evidence</h3>
       {alert.findings.length === 0 && <p className="text-sm text-muted-foreground">No findings.</p>}
@@ -69,6 +69,8 @@ function AlertDetail({ alert }: { alert: Alert }) {
 
 export default function AlertsPage() {
   const [params, setParams] = useSearchParams()
+  const location = useLocation()
+  const navigationType = useNavigationType()
   const q = params.get('q') ?? ''
   const status = (params.get('status') ?? '') as AlertFilters['status']
   const severity = (params.get('severity') ?? '') as AlertFilters['severity']
@@ -78,7 +80,18 @@ export default function AlertsPage() {
   const filters = { q, status, severity, offset }
   const list = useQuery({ queryKey: ['alerts', filters], queryFn: () => listAlerts(filters), placeholderData: keepPreviousData })
   const detail = useQuery({ queryKey: ['alert', selected], queryFn: () => getAlert(selected), enabled: !!selected })
-  useEffect(() => { try { const y = sessionStorage.getItem('alerts-scroll'); if (y !== null) { window.scrollTo(0, Number(y)); sessionStorage.removeItem('alerts-scroll') } } catch { /* Cuộn vẫn hoạt động nếu storage bị chặn. */ } }, [])
+  useEffect(() => {
+    if (list.isPending || (selected && detail.isPending)) return
+    try {
+      const saved = sessionStorage.getItem('alerts-scroll')
+      if (!saved) return
+      const position = JSON.parse(saved) as { url: string; y: number }
+      if (navigationType === 'POP' && position.url === location.pathname + location.search && Number.isFinite(position.y)) {
+        window.scrollTo(0, position.y)
+      }
+      sessionStorage.removeItem('alerts-scroll')
+    } catch { /* Cuộn vẫn hoạt động nếu storage bị chặn. */ }
+  }, [list.isPending, detail.isPending, selected, navigationType, location.pathname, location.search])
   function update(key: string, value: string, reset = false) {
     const next = new URLSearchParams(params)
     if (value) next.set(key, value); else next.delete(key)
