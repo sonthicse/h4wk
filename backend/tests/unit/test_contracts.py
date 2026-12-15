@@ -17,7 +17,39 @@ from h4wk.core.config import REPO_ROOT
 from h4wk.core.config_models import SourcesConfig, WatchlistConfig, load_toml
 from h4wk.core.entities import EntitiesConfig, Entity
 from h4wk.evidence.models import Manifest
+from h4wk.media.run import RunEvidence
 from h4wk.media.timeline import Timeline
+
+
+def test_run_evidence_contract():
+    sample = {
+        "schema_version": "h4wk.media-evidence/1",
+        "run_id": "r_test",
+        "video_id": "video",
+        "capture": "20261118T154530",
+        "items": [
+            {"id": "speech:uploaded:000001", "kind": "speech", "text": "A", "start": 1, "end": 2},
+            {"id": "thumbnail:thumb.jpg", "kind": "frame", "frame": "thumb.jpg", "start": None},
+            {
+                "id": "ocr:thumb.jpg:000001",
+                "kind": "ocr",
+                "frame": "thumb.jpg",
+                "start": None,
+                "text": "A",
+                "bbox": [0, 0, 1, 1],
+                "score": 0.9,
+            },
+        ],
+    }
+    assert RunEvidence.model_validate(sample)
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        RunEvidence.model_validate({**sample, "unexpected": True})
+    with pytest.raises(ValidationError, match="duplicate evidence id"):
+        RunEvidence.model_validate({**sample, "items": [sample["items"][0]] * 2})
+    with pytest.raises(ValidationError, match="end must be >= start"):
+        RunEvidence.model_validate({**sample, "items": [{**sample["items"][0], "end": 0}]})
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        RunEvidence.model_validate({**sample, "items": [{**sample["items"][1], "end": 5}]})
 
 
 def test_alert_finding_contract():
