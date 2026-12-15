@@ -69,6 +69,12 @@ class AlertRow(SQLModel, table=True):
     reviewed_severity: str | None = None
 
 
+class CleanVideoVersionRow(SQLModel, table=True):
+    __tablename__ = "alert_clean_versions_v2"
+    video_id: str = Field(primary_key=True)
+    version: int
+
+
 class AlertFindingRow(SQLModel, table=True):
     __tablename__ = "alert_findings_v2"
     video_id: str = Field(primary_key=True)
@@ -96,7 +102,12 @@ class NotFound(Exception):
 def _engine():
     engine = get_engine()
     # get_engine có thể đã được tạo trước khi module này được import.
-    for table in (AlertRow.__table__, AlertFindingRow.__table__, AlertDecisionRow.__table__):
+    for table in (
+        AlertRow.__table__,
+        CleanVideoVersionRow.__table__,
+        AlertFindingRow.__table__,
+        AlertDecisionRow.__table__,
+    ):
         table.create(engine, checkfirst=True)
     return engine
 
@@ -107,7 +118,8 @@ def _lock(session: Session) -> None:
 
 def _row(session: Session, video_id: str, version: int) -> AlertRow | None:
     row = session.get(AlertRow, video_id)
-    if (row.version if row else 0) != version:
+    clean = session.get(CleanVideoVersionRow, video_id) if row is None else None
+    if (row.version if row else clean.version if clean else 0) != version:
         raise Changed(video_id)
     return row
 
@@ -148,6 +160,13 @@ def _view(session: Session, row: AlertRow) -> Alert:
     )
 
 
+def current_version(video_id: str) -> int:
+    with Session(_engine()) as session:
+        row = session.get(AlertRow, video_id)
+        clean = session.get(CleanVideoVersionRow, video_id) if row is None else None
+        return row.version if row else clean.version if clean else 0
+
+
 def detail(video_id: str) -> Alert | None:
     with Session(_engine()) as session:
         row = session.get(AlertRow, video_id)
@@ -164,10 +183,18 @@ def apply(
         _lock(session)
         row = _row(session, video_id, expected_version)
         if row is None:
+            clean = session.get(CleanVideoVersionRow, video_id)
             if not findings:
+                if clean is None:
+                    clean = CleanVideoVersionRow(video_id=video_id, version=0)
+                clean.version += 1
+                session.add(clean)
+                session.commit()
                 return None
-            row = AlertRow(video_id=video_id)
+            row = AlertRow(video_id=video_id, version=expected_version)
             session.add(row)
+            if clean is not None:
+                session.delete(clean)
         existing = {
             f.key: f
             for f in session.exec(
@@ -226,7 +253,8 @@ def decide(
                 finding.false_positive = True
                 session.add(finding)
         row.status = status
-        row.reviewed_severity = before.severity
+        if before.severity is not None:
+            row.reviewed_severity = before.severity
         row.version += 1
         session.add(row)
         session.add(AlertDecisionRow(video_id=video_id, data=decision.model_dump_json()))

@@ -1,6 +1,6 @@
 import pytest
 
-from h4wk.alerts.service import Changed, FindingInput, apply, decide, detail, mark
+from h4wk.alerts.service import Changed, FindingInput, apply, current_version, decide, detail, mark
 
 
 def finding(source, severity, content="evidence"):
@@ -73,5 +73,34 @@ def test_same_identity_changed_severity_preserves_mark(data_dir):
 
 
 def test_clean_video_has_no_alert(data_dir):
+    assert current_version("clean") == 0
     assert apply("clean", [], 0, complete=True) is None
     assert detail("clean") is None
+    assert current_version("clean") == 1
+    with pytest.raises(Changed):
+        apply("clean", [finding("1", "high")], 0, complete=True)
+    assert detail("clean") is None
+    alert = apply("clean", [finding("1", "high")], 1, complete=True)
+    assert alert.version == 2
+
+
+@pytest.mark.parametrize("status", ["false_positive", "confirmed", "needs_evidence"])
+def test_review_without_current_severity_keeps_previous_threshold(data_dir, status):
+    alert = apply("video", [finding("1", "high")], 0, complete=True)
+    alert = decide("video", "false_positive", "user:analyst", "", alert.version)
+    alert = decide("video", status, "user:analyst", "", alert.version)
+    assert [decision.severity for decision in alert.decisions] == ["high", None]
+    alert = apply("video", [finding("2", "medium")], alert.version, complete=False)
+    assert alert.status == status
+    alert = apply("video", [finding("3", "critical")], alert.version, complete=False)
+    assert alert.status == "pending"
+
+
+def test_review_without_any_threshold_reopens_on_new_finding(data_dir):
+    original = finding("1", "high")
+    alert = apply("video", [original], 0, complete=True)
+    alert = mark("video", original.key, True, alert.version)
+    alert = decide("video", "confirmed", "user:analyst", "", alert.version)
+    assert alert.decisions[-1].severity is None
+    alert = apply("video", [finding("2", "low")], alert.version, complete=False)
+    assert alert.status == "pending"
