@@ -1,11 +1,16 @@
+import hashlib
 import json
 import re
 from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from h4wk.analysis import jev
+from h4wk.alerts.service import FindingInput
+from h4wk.analysis import context, evidence, jev, providers
 from h4wk.analysis.models import (
+    AnalysisEvidence,
+    AnalysisFinding,
+    AnalysisResult,
     Confidence,
     EntityHit,
     Finding,
@@ -20,6 +25,147 @@ from h4wk.collectors.models import Normalized
 from h4wk.core.entities import Entity
 from h4wk.core.ids import new_ulid
 from h4wk.media.timeline import Timeline
+
+
+def analyze_v2(run, data, timeline, entities, provider_list, images, matches=None):
+    """Phân tích bằng chứng của run; lỗi provider được truyền cho caller."""
+    matches = matches or {}
+    items = evidence.collect(run, data, images, matches)
+    if timeline.video_id != run.video_id or timeline.capture != run.capture:
+        raise ValueError("Timeline does not match run")
+    known = {entity.id for entity in entities}
+    if any(set(ids) - known for ids in matches.values()):
+        raise ValueError("Unknown matched entity")
+    findings, calls = {}, []
+    for batch in context.groups(items, timeline):
+        local_matches = {item["id"]: matches[item["id"]] for item in batch if item["id"] in matches}
+        part = _analyze_context(run, batch, entities, provider_list, images, local_matches)
+        findings.update({finding.input.key: finding for finding in part.findings})
+        calls.extend(part.calls)
+    return AnalysisResult(
+        run_id=run.run_id, findings=list(findings.values()), calls=calls, question_version="t012/1"
+    )
+
+
+def _analyze_context(run, items, entities, provider_list, images, matches):
+    candidates = context.candidates(items, entities, matches)
+    image_ids = [item["id"] for item in items if item["id"] in images]
+    state = {
+        "evidence": items,
+        "candidates": candidates,
+        "matches": matches,
+        "image_evidence_ids": image_ids,
+    }
+    image_bytes = [images[image_id] for image_id in image_ids]
+    questions = {
+        f"suspect_{i}": {"type": "noul", "instructions": f"Is evidence {item['id']} suspicious?"}
+        for i, item in enumerate(items)
+    }
+    first = providers.ask(provider_list, state, questions, images=image_bytes)
+    calls = [
+        {
+            "provider": first.provider,
+            "model": first.model,
+            "usage": first.reply.get("usage"),
+            "attempts": first.attempts,
+        }
+    ]
+    suspects = [
+        i for i in range(len(items)) if first.reply["answers"][f"suspect_{i}"]["noul"] >= 0.5
+    ]
+    if not suspects:
+        return AnalysisResult(
+            run_id=run.run_id, findings=[], calls=calls, question_version="t012/1"
+        )
+    categories = (
+        "insult",
+        "unsupported_accusation",
+        "fabrication",
+        "incitement",
+        "violence",
+        "hate",
+        "state_secret",
+        "forgery",
+    )
+    pairs = [
+        (i, category, target)
+        for i in suspects
+        for category in categories
+        for target in [None, *(candidate["id"] for candidate in candidates)]
+    ]
+    findings = {}
+    # ponytail: Mỗi lô tối đa 16 cặp; đổi khi benchmark giới hạn provider.
+    for offset in range(0, len(pairs), 16):
+        questions = {}
+        batch = pairs[offset : offset + 16]
+        for k, (i, category, target) in enumerate(batch):
+            label = f"evidence {items[i]['id']}, category {category}, target {target or 'none'}"
+            questions[f"pair_{k}"] = {
+                "type": "noul",
+                "instructions": f"Does {label} describe a violation?",
+            }
+            questions[f"severity_{k}"] = {
+                "type": "choice",
+                "instructions": f"Choose severity for {label}.",
+                "criteria": {x: x for x in ("low", "medium", "high", "critical")},
+            }
+            for j, item in enumerate(items):
+                if i != j:
+                    questions[f"related_{k}_{j}"] = {
+                        "type": "noul",
+                        "instructions": (
+                            f"Does evidence {item['id']} support the violation in {label}?"
+                        ),
+                    }
+        second = providers.ask(provider_list, state, questions, images=image_bytes)
+        calls.append(
+            {
+                "provider": second.provider,
+                "model": second.model,
+                "usage": second.reply.get("usage"),
+                "attempts": second.attempts,
+            }
+        )
+        answers = second.reply["answers"]
+        for k, (i, category, target) in enumerate(batch):
+            if answers[f"pair_{k}"]["noul"] < 0.5:
+                continue
+            selected = [
+                item
+                for j, item in enumerate(items)
+                if j == i or answers[f"related_{k}_{j}"]["noul"] >= 0.5
+            ]
+            selected.sort(key=lambda item: item["id"])
+            refs = [
+                AnalysisEvidence(
+                    id=item["id"],
+                    kind=item["kind"],
+                    quote=item.get("text"),
+                    start=item.get("start"),
+                    end=item.get("end"),
+                    frame=item.get("frame"),
+                )
+                for item in selected
+            ]
+            identity = [ref.model_dump(mode="json") for ref in refs]
+            digest = hashlib.sha256(
+                json.dumps(identity, ensure_ascii=False, sort_keys=True).encode("utf-8")
+            ).hexdigest()
+            projection = FindingInput(
+                source_kind="evidence",
+                source_id=run.video_id,
+                location=digest,
+                content=digest,
+                entity=target,
+                category=category,
+                severity=answers[f"severity_{k}"]["choice"],
+            )
+            findings[projection.key] = AnalysisFinding(
+                evidence_ids=[ref.id for ref in refs], evidence=refs, input=projection
+            )
+    return AnalysisResult(
+        run_id=run.run_id, findings=list(findings.values()), calls=calls, question_version="t012/1"
+    )
 
 
 def analyze(

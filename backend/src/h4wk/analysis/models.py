@@ -2,9 +2,32 @@ from enum import StrEnum
 from itertools import pairwise
 from typing import Annotated, Literal, Self
 
-from pydantic import StringConstraints, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
+from h4wk.alerts.service import FindingInput
 from h4wk.core.types import Actor, BBox, CaptureTs, Contract, NonNegFloat, RelPath, VnDatetime
+
+
+class AnalysisEvidence(Contract):
+    id: str
+    kind: str
+    quote: str | None = None
+    start: NonNegFloat | None = None
+    end: NonNegFloat | None = None
+    frame: RelPath | None = None
+
+
+class AnalysisFinding(Contract):
+    evidence_ids: list[str] = Field(min_length=1)
+    evidence: list[AnalysisEvidence] = Field(min_length=1)
+    input: FindingInput
+
+
+class AnalysisResult(Contract):
+    run_id: str
+    findings: list[AnalysisFinding]
+    calls: list[dict]
+    question_version: str
 
 
 class Via(StrEnum):

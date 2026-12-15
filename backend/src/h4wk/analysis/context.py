@@ -1,0 +1,60 @@
+from h4wk.analysis.normalize import matches_name
+
+
+def groups(items, timeline):
+    """Giới hạn mỗi lô tám căn cứ; không bỏ sót bằng chứng ngoài timeline."""
+    segments = [[] for _ in timeline.segments]
+    other = []
+    comments = []
+    for item in items:
+        if item["kind"] == "comment":
+            comments.append(item)
+        elif item.get("start") is not None:
+            index = next(
+                (
+                    i
+                    for i, segment in enumerate(timeline.segments)
+                    if segment.start <= item["start"] < segment.end
+                ),
+                None,
+            )
+            if index is None:
+                other.append(item)
+            else:
+                segments[index].append(item)
+        else:
+            other.append(item)
+    # ponytail: Tám căn cứ mỗi lô; điều chỉnh khi có benchmark ngữ cảnh thực.
+    for index, segment in enumerate(segments):
+        for i in range(0, len(segment), 6):
+            before = segments[index - 1][-1:] if index else []
+            after = segments[index + 1][:1] if index + 1 < len(segments) else []
+            yield [*before, *segment[i : i + 6], *after]
+    thumbnails = {}
+    metadata = []
+    for item in other:
+        if item.get("frame"):
+            thumbnails.setdefault(item["frame"], []).append(item)
+        else:
+            metadata.append(item)
+    for batch in [metadata, *thumbnails.values()]:
+        for i in range(0, len(batch), 8):
+            yield batch[i : i + 8]
+    by_id = {item["id"]: item for item in comments}
+    for item in comments:
+        parent = by_id.get(f"comment:{item['parent_id']}")
+        yield [item, parent] if parent else [item]
+
+
+def candidates(items, entities, matches):
+    texts = [item.get("text", "") for item in items]
+    matched = {entity_id for ids in matches.values() for entity_id in ids}
+    return [
+        entity.model_dump(mode="json")
+        for entity in entities
+        if entity.id in matched
+        or any(
+            matches_name(text, [entity.name, *entity.aliases], entity.abbreviations)
+            for text in texts
+        )
+    ]
