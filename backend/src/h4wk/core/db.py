@@ -57,6 +57,7 @@ class JobRow(SQLModel, table=True):
     level: str
     force: bool = False
     trigger: str
+    operation: str | None = None
     status: str = "queued"
     step: str | None = None
     progress: int = 0

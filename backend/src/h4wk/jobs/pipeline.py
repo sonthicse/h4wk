@@ -2,12 +2,15 @@ import fcntl
 import json
 import logging
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta
+from functools import wraps
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import cv2
 from pydantic import TypeAdapter
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Field, Session, SQLModel, select
 
@@ -59,6 +62,8 @@ def create_job(
     trigger: str,
     *,
     collection_id: str | None = None,
+    operation: str | None = None,
+    capture: str | None = None,
 ) -> JobRow:
     engine = get_engine()
     if collection_id:
@@ -77,6 +82,10 @@ def create_job(
         level=level,
         force=force,
         trigger=trigger,
+        operation=operation or ("recollect" if force else "collect"),
+        capture=capture,
+        step="analyze" if operation in ("analyze", "reanalyze") else None,
+        progress=70 if operation in ("analyze", "reanalyze") else 0,
         created_at=now,
         updated_at=now,
     )
@@ -111,6 +120,55 @@ def _update(job_id: str, **fields: object) -> JobRow:
         s.commit()
         s.refresh(job)
         return job
+
+
+@contextmanager
+def job_lock(job_id: str):
+    path = data_dir() / "locks" / f"job-{job_id}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            try:
+                yield True
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def _stage(step: str, progress: int, operations: tuple[str, ...]):
+    def decorate(fn):
+        @wraps(fn)
+        def run(job_id: str):
+            with job_lock(job_id) as acquired:
+                if not acquired:
+                    return
+                with Session(get_engine()) as session:
+                    condition = JobRow.step.is_(None) if step == "collect" else JobRow.step == step
+                    if step == "collect":
+                        condition = condition | (JobRow.step == "collect")
+                    result = session.execute(
+                        update(JobRow)
+                        .where(
+                            JobRow.id == job_id,
+                            JobRow.status == "queued",
+                            JobRow.operation.in_(operations),
+                            condition,
+                        )
+                        .values(status="running", step=step, progress=progress, updated_at=_now())
+                    )
+                    session.commit()
+                if result.rowcount != 1:
+                    return
+                next_task = fn(job_id)
+            if next_task:
+                next_task(job_id)
+
+        return run
+
+    return decorate
 
 
 def _video_dir(job: JobRow) -> Path:
@@ -201,8 +259,11 @@ def start(job_id: str) -> None:
 
 
 @huey.task()
-def collect(job_id: str) -> None:
-    job = _update(job_id, status="running", step="collect", progress=5)
+@_stage("collect", 5, ("collect", "recollect"))
+def collect(job_id: str):
+    with Session(get_engine()) as session:
+        job = session.get(JobRow, job_id)
+        assert job is not None
     try:
         capture = None if job.force else _recent_capture(job)
         if capture is None:
@@ -225,7 +286,7 @@ def collect(job_id: str) -> None:
         _fail(job_id, "collect", e)
         return
     _update(job_id, status="queued", step="media", capture=capture, progress=40)
-    media(job_id)
+    return media
 
 
 def _select_frames(
@@ -318,8 +379,11 @@ def _faces(job, cap_dir, out, frames, thumbnails, timeline):
 
 
 @huey_gpu.task()
-def media(job_id: str) -> None:
-    job = _update(job_id, status="running", step="media", progress=45)
+@_stage("media", 45, ("collect", "recollect"))
+def media(job_id: str):
+    with Session(get_engine()) as session:
+        job = session.get(JobRow, job_id)
+        assert job is not None
     try:
         cap_dir = _video_dir(job) / "captures" / str(job.capture)
         out = _video_dir(job) / "derived" / str(job.capture)
@@ -355,7 +419,7 @@ def media(job_id: str) -> None:
         _fail(job_id, job.step or "media", e)
         return
     _update(job_id, status="queued", step="analyze", progress=70)
-    analyze(job_id)
+    return analyze
 
 
 class AnalysisQuotaError(RuntimeError):
@@ -426,24 +490,35 @@ def prepared_capture(video_id: str) -> str | None:
 
 
 def create_reanalyze_job(video_id: str, capture: str, level: str, trigger: str) -> JobRow:
-    job = create_job(parse_target(video_id).url, video_id, level, False, trigger)
-    job = _update(job.id, step="analyze", capture=capture, progress=70)
+    job = create_job(
+        parse_target(video_id).url,
+        video_id,
+        level,
+        False,
+        trigger,
+        operation="reanalyze",
+        capture=capture,
+    )
     reanalyze(job.id)
     return job
 
 
 @huey.task()
+@_stage("analyze", 75, ("collect", "recollect", "analyze"))
 def analyze(job_id: str) -> None:
     _analyze(job_id, reject_quota=False)
 
 
 @huey.task()
+@_stage("analyze", 75, ("reanalyze",))
 def reanalyze(job_id: str) -> None:
     _analyze(job_id, reject_quota=True)
 
 
 def _analyze(job_id: str, *, reject_quota: bool) -> None:
-    job = _update(job_id, status="running", step="analyze", progress=75)
+    with Session(get_engine()) as session:
+        job = session.get(JobRow, job_id)
+        assert job is not None
     try:
         cap = str(job.capture)
         run_id, findings, jev_error = analyze_capture(

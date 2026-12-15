@@ -27,14 +27,20 @@ def fill(trigger: str) -> list[str]:
         with Session(get_engine()) as s:
             active = s.exec(
                 select(func.count()).where(
-                    JobRow.trigger == trigger, col(JobRow.status).in_(ACTIVE)
+                    JobRow.trigger == trigger,
+                    col(JobRow.status).in_(ACTIVE),
+                    col(JobRow.operation).is_not(None),
                 )
             ).one()
             if active >= limit:
                 return started
             nxt = s.exec(
                 select(JobRow.id)
-                .where(JobRow.trigger == trigger, JobRow.status == "waiting")
+                .where(
+                    JobRow.trigger == trigger,
+                    JobRow.status == "waiting",
+                    col(JobRow.operation).is_not(None),
+                )
                 .order_by(col(JobRow.created_at))
             ).first()
             if nxt is None:

@@ -10,7 +10,7 @@ from h4wk.collectors.providers import apify
 from h4wk.core.config_models import SourcesConfig
 from h4wk.core.db import JobRow, get_engine
 from h4wk.core.settings import save_sources
-from h4wk.jobs import pipeline
+from h4wk.jobs import pipeline, recovery
 
 VIDEO = "h4wkDemo001"
 URL = f"https://www.youtube.com/watch?v={VIDEO}"
@@ -65,14 +65,14 @@ def test_watchlist_listing_runs_are_distinct_and_resume(data_dir, dotenv, monkey
     assert posts == ["run1", "run2"]
 
 
+@pytest.mark.parametrize("incomplete", [True, False])
 def test_pipeline_resumes_paid_run_after_abort(
-    data_dir: Path, dotenv, monkeypatch: pytest.MonkeyPatch
+    data_dir: Path, dotenv, monkeypatch: pytest.MonkeyPatch, incomplete: bool
 ) -> None:
     dotenv["APIFY_API_TOKEN"] = "fake-token"
     save_sources(SourcesConfig.model_validate({"sources": {"apify": {"enabled": True}}}))
     calls = []
     interrupted = False
-    incomplete = True
 
     def handler(request):
         nonlocal interrupted
@@ -111,24 +111,32 @@ def test_pipeline_resumes_paid_run_after_abort(
     with pytest.raises(SystemExit):
         pipeline.collect.call_local(job.id)
     limit[0] = 30
-    pipeline.collect.call_local(job.id)
-    with Session(get_engine()) as session:
-        failed = session.get(JobRow, job.id)
-        assert failed.status == "failed"
-        assert "no source returned video metadata" in failed.error
-        row = session.get(apify.ApifyRunRow, (job.id, "videos", URL))
-        assert row.run_id == "run1" and row.limit == 10
-    assert len([r for r in calls if r.method == "POST"]) == 1
-    incomplete = False
-    pipeline.collect.call_local(job.id)
+    collect = pipeline.collect
+    pending = []
+    with monkeypatch.context() as m:
+        m.setattr(pipeline, "collect", pending.append)
+        assert recovery.recover("default") == [job.id]
+    assert pending == [job.id]
+    collect.call_local(pending[0])
     with Session(get_engine()) as session:
         first = session.get(JobRow, job.id)
-        assert first.status == "queued"
-        manifest = json.loads(
-            (data_dir / "videos" / VIDEO / "captures" / first.capture / "manifest.json").read_text(
-                encoding="utf-8"
-            )
-        )
+        row = session.get(apify.ApifyRunRow, (job.id, "videos", URL))
+        assert row.run_id == "run1" and row.limit == 10
+        if incomplete:
+            assert first.status == "failed"
+            assert "no source returned video metadata" in first.error
+        else:
+            assert first.status == "queued"
+            path = data_dir / "videos" / VIDEO / "captures" / first.capture / "manifest.json"
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+    assert len([r for r in calls if r.method == "POST"]) == 1
+    if incomplete:
+        count = len(calls)
+        collect.call_local(job.id)
+        with Session(get_engine()) as session:
+            assert session.get(JobRow, job.id).status == "failed"
+        assert len(calls) == count
+        return
     assert any(x["provider"] == "apify" and x["status"] == "ok" for x in manifest["sources"])
     other = pipeline.create_job(URL, VIDEO, "metadata", True, "user:test")
     pipeline.collect.call_local(other.id)

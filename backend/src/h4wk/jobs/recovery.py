@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 from typing import Literal
 
@@ -24,23 +25,36 @@ def recover(queue: Literal["default", "gpu"]) -> list[str]:
     from h4wk.jobs import pipeline
 
     with Session(get_engine()) as s:
-        jobs = s.exec(select(JobRow).where(JobRow.status == "running")).all()
+        jobs = s.exec(select(JobRow).where(JobRow.status.in_(("queued", "running")))).all()
     started = {"collect": pipeline.collect, "media": pipeline.media, "analyze": pipeline.analyze}
     recovered = []
     for job in jobs:
+        if job.operation is None:
+            logging.getLogger(__name__).warning(
+                "Skipping unfinished job with unknown operation: %s", job.id
+            )
+            continue
         task = next_task(job)
         if task not in QUEUE_TASKS[queue]:
             continue
-        with Session(get_engine()) as s:
-            res = s.execute(
-                update(JobRow)  # type: ignore[arg-type]
-                .where(JobRow.id == job.id, JobRow.status == "running")  # type: ignore[arg-type]
-                .values(status="queued", updated_at=datetime.now(VN_TZ))
-            )
-            s.commit()
+        with pipeline.job_lock(job.id) as acquired:
+            if not acquired:
+                continue
+            with Session(get_engine()) as s:
+                res = s.execute(
+                    update(JobRow)  # type: ignore[arg-type]
+                    .where(
+                        JobRow.id == job.id, JobRow.status == job.status, JobRow.step == job.step
+                    )
+                    .values(status="queued", step=task, updated_at=datetime.now(VN_TZ))
+                )
+                s.commit()
         if res.rowcount != 1:
             continue
         audit.log("system:recovery", "job.recover", job.id, {"task": task, "step": job.step})
-        started[task](job.id)
+        target = started[task]
+        if task == "analyze" and job.operation == "reanalyze":
+            target = pipeline.reanalyze
+        target(job.id)
         recovered.append(job.id)
     return recovered
