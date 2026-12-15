@@ -41,6 +41,13 @@ class MonitorComments:
                     published_at TEXT, like_count INTEGER, observed INTEGER NOT NULL,
                     version INTEGER NOT NULL, source TEXT NOT NULL, scope TEXT NOT NULL,
                     observed_at REAL NOT NULL, PRIMARY KEY(video_id, comment_id))""",
+                """CREATE TABLE IF NOT EXISTS monitor_comment_observations (
+                    video_id TEXT NOT NULL, comment_id TEXT NOT NULL, source TEXT NOT NULL,
+                    scope TEXT NOT NULL, observed INTEGER NOT NULL, observed_at REAL NOT NULL,
+                    PRIMARY KEY(video_id, comment_id, source, scope))""",
+                """CREATE TABLE IF NOT EXISTS monitor_comment_scopes (
+                    video_id TEXT NOT NULL, source TEXT NOT NULL, scope TEXT NOT NULL,
+                    observed_at REAL NOT NULL, PRIMARY KEY(video_id, source, scope))""",
                 """CREATE TABLE IF NOT EXISTS monitor_comment_versions (
                     video_id TEXT NOT NULL, comment_id TEXT NOT NULL, version INTEGER NOT NULL,
                     content TEXT NOT NULL, source TEXT NOT NULL, observed_at REAL NOT NULL,
@@ -57,7 +64,32 @@ class MonitorComments:
         if not page.video_id or not page.source or not page.scope or len(ids) != len(set(ids)):
             raise ValueError("A video, source, scope and unique comment IDs are required")
         with self.engine.begin() as conn:
+            scope_params = {
+                "video": page.video_id,
+                "source": page.source,
+                "scope": page.scope,
+                "time": timestamp,
+            }
+            accepted = conn.execute(
+                text("""INSERT INTO monitor_comment_scopes
+                (video_id, source, scope, observed_at) VALUES (:video, :source, :scope, :time)
+                ON CONFLICT(video_id, source, scope) DO UPDATE SET observed_at=excluded.observed_at
+                WHERE excluded.observed_at >= monitor_comment_scopes.observed_at
+                RETURNING observed_at"""),
+                scope_params,
+            ).first()
+            if accepted is None:
+                return
             for item in page.comments:
+                conn.execute(
+                    text("""INSERT INTO monitor_comment_observations
+                    (video_id, comment_id, source, scope, observed, observed_at)
+                    VALUES (:video, :id, :source, :scope, 1, :time)
+                    ON CONFLICT(video_id, comment_id, source, scope) DO UPDATE SET
+                    observed=1, observed_at=excluded.observed_at
+                    WHERE excluded.observed_at >= monitor_comment_observations.observed_at"""),
+                    {**scope_params, "id": item.id},
+                )
                 params = {"video": page.video_id, "id": item.id}
                 old = conn.execute(
                     text("""SELECT c.version, v.content, c.observed_at
@@ -127,7 +159,7 @@ class MonitorComments:
                         [{"id": i} for i in ids],
                     )
                 conn.execute(
-                    text("""UPDATE monitor_comments SET observed=0, observed_at=:time
+                    text("""UPDATE monitor_comment_observations SET observed=0, observed_at=:time
                     WHERE video_id=:video AND source=:source AND scope=:scope AND observed_at<=:time
                     AND comment_id NOT IN (SELECT id FROM seen_monitor_comments)"""),
                     {
@@ -137,6 +169,14 @@ class MonitorComments:
                         "time": timestamp,
                     },
                 )
+            conn.execute(
+                text("""UPDATE monitor_comments SET observed=EXISTS (
+                SELECT 1 FROM monitor_comment_observations o
+                WHERE o.video_id=monitor_comments.video_id
+                AND o.comment_id=monitor_comments.comment_id AND o.observed=1)
+                WHERE video_id=:video"""),
+                {"video": page.video_id},
+            )
 
     def claim(self) -> CommentClaim | None:
         token = uuid4().hex
