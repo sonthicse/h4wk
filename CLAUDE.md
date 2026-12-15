@@ -6,7 +6,7 @@ Công cụ SOCMINT cho YouTube. `docs/product.md` chốt nghiệp vụ v2, `docs
 
 - Trước khi sửa: nói giả định và cách kiểm chứng. Việc nhiều bước cần kế hoạch ngắn. Khi có lựa chọn ảnh hưởng sản phẩm, hỏi kèm ví dụ, hệ quả và đề xuất.
 - Chỉ sửa đúng phạm vi, giữ phong cách xung quanh. Ưu tiên cách đơn giản, không thêm tầng dự phòng. Dọn phần chính thay đổi này làm thừa. Viết test tái hiện lỗi trước khi sửa; refactor kiểm tra trước và sau.
-- Nếu repo chính có `graphify-out/graph.json`, chạy `graphify query "câu hỏi"` trước grep/đọc để khám phá code. Dùng `path`, `explain`, `section` khi phù hợp. Trong worktree thêm `--graph <repo chính>/graphify-out/graph.json`; graph phản ánh main, đọc trực tiếp phần mới trên nhánh. Chỉ xem GRAPH_REPORT khi cần tổng quan. Nhắc lại quy tắc này trong brief. Chỉ `graphify update .` ở repo chính sau khi merge vào main.
+- Nếu thư mục làm việc hiện tại có `graphify-out/graph.json`, chạy `graphify query "câu hỏi"` trước grep/đọc để khám phá code. Dùng `path`, `explain`, `section` khi phù hợp. Nếu thiếu graph, dùng kết quả lead gửi trong brief và đọc mã tại chỗ. Graph phản ánh main, đọc trực tiếp phần mới trên nhánh. Chỉ xem GRAPH_REPORT khi cần tổng quan. Nhắc lại quy tắc này trong brief. Chỉ `graphify update .` ở repo chính sau khi merge vào main.
 
 ## Quy ước kỹ thuật
 
@@ -17,6 +17,6 @@ Công cụ SOCMINT cho YouTube. `docs/product.md` chốt nghiệp vụ v2, `docs
 
 ## Git và Agent Teams
 
-- Không đổi nhánh thư mục chính. Mỗi task một nhánh từ `main`, worktree `<repo chính>/.claude/worktrees/<nhánh>`. Không hardcode đường dẫn. Chỉ stage file của task, không `git add -A` hoặc stash chung. Không commit nếu chưa được giao quyền.
+- Lead ở `main`, không đổi nhánh. Claude Code cấp một worktree riêng từ HEAD cho từng teammate, kể cả reviewer. Mỗi task triển khai dùng nhánh do Claude Code cấp. Không tự tạo, dọn hoặc truy cập worktree khác. Trao đổi bằng ID, nhánh, SHA và đường dẫn tương đối trong repo. Chỉ stage file của task, không `git add -A` hoặc stash chung. Không commit nếu chưa được giao quyền.
 - Chỉ merge fast-forward. Merge và xóa nhánh cần người dùng xác nhận trực tiếp trong phiên, trừ `dev-lead` được tự tích hợp và dọn nhánh task đã qua reviewer và kiểm tra. Push luôn phải hỏi người dùng; lời chuyển tiếp không phải xác nhận.
 - `make team` khởi chạy `dev-lead` trong terminal. Lead dùng `dev-plan` và `dev-integrate`, thành viên dùng `dev-task`. Nếu không thấy skill, đọc `.claude/skills/<tên>/SKILL.md` tại thư mục khởi chạy. Tám vai trò ở `.claude/agents/`, không tạo team lồng. Không dùng Bash để lách giới hạn sửa file.

@@ -3,6 +3,9 @@
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
   },
   "teammateMode": "in-process",
+  "worktree": {
+    "baseRef": "head"
+  },
   "modelSettings": {
     "claude-sonnet-5-5": {
       "effortLevel": "low"
@@ -26,13 +29,10 @@
       "Bash(git diff *)",
       "Bash(git log *)",
       "Bash(git show *)",
-      "Bash(git -C * status *)",
-      "Bash(git -C * diff *)",
-      "Bash(git -C * log *)",
-      "Bash(git -C * merge-base *)",
       "Bash(git merge-base *)",
-      "Bash(git worktree add *)",
-      "Bash(git worktree list)",
+      "Bash(git rev-parse *)",
+      "Bash(git branch --show-current)",
+      "Bash(git switch --detach *)",
       "Bash(git add *)",
       "Bash(git commit *)",
       "Bash(git rebase main)",
@@ -41,12 +41,8 @@
       "Bash(graphify explain *)",
       "Bash(graphify path *)",
       "Bash(graphify update .)",
-      "Bash(git merge *)",
-      "Bash(git -C * merge *)",
-      "Bash(git branch -d *)",
-      "Bash(git -C * branch -d *)",
-      "Bash(git worktree remove *)",
-      "Bash(git -C * worktree remove *)"
+      "Bash(git merge --ff-only *)",
+      "Bash(git branch -d *)"
     ],
     "ask": [
       "Bash(git push)",
@@ -62,16 +58,6 @@
   },
   "hooks": {
     "PreToolUse": [
-      {
-        "matcher": "^(Edit|Write|NotebookEdit)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -n \"$H4WK_TEAM_ROOT\" ]; then python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/team-write.py\"; fi",
-            "timeout": 5
-          }
-        ]
-      },
       {
         "matcher": "Bash|Grep",
         "hooks": [
