@@ -124,8 +124,27 @@ class RunCatalog:
         ):
             raise ValueError("Invalid configuration")
         config_json = json.dumps(config, sort_keys=True, allow_nan=False)
+        capture_params = {"video": video_id, "capture": capture}
+        capture_query = text(
+            "SELECT path, manifest_hash FROM catalog_captures "
+            "WHERE video_id=:video AND capture=:capture"
+        )
+        with self.engine.connect() as conn:
+            registered = conn.execute(capture_query, capture_params).first()
+        if registered is None:
+            raise ValueError("Unknown capture")
+        path = self.root / registered.path
+        try:
+            if sha256_file(path / "manifest.json") != registered.manifest_hash or any(
+                item.status != FileStatus.OK for item in verify(path)
+            ):
+                raise ValueError("Invalid capture files")
+        except OSError as exc:
+            raise ValueError("Invalid capture files") from exc
         with self.engine.begin() as conn:
             conn.exec_driver_sql("BEGIN IMMEDIATE")
+            if conn.execute(capture_query, capture_params).first() != registered:
+                raise Changed(video_id)
             video = conn.execute(
                 text("SELECT version FROM catalog_videos WHERE id=:video"), {"video": video_id}
             ).first()
@@ -209,13 +228,29 @@ class RunCatalog:
     def apply_run(
         self, run_id: str, expected_version: int, apply_alert: Callable[..., None]
     ) -> None:
+        query = text("SELECT * FROM catalog_runs WHERE id=:id")
+        with self.engine.connect() as conn:
+            checked = conn.execute(query, {"id": run_id}).mappings().first()
+        if checked is None or checked["status"] not in ("draft", "partial"):
+            raise ValueError("Run cannot be applied")
+        root = (self.root / "videos" / checked["video_id"] / "runs" / run_id).resolve()
+        try:
+            for name, entry in json.loads(checked["files"]).items():
+                path = (root / name).resolve()
+                if (
+                    not path.is_relative_to(root)
+                    or not path.is_file()
+                    or path.stat().st_size != entry["bytes"]
+                    or sha256_file(path) != entry["sha256"]
+                ):
+                    raise ValueError("Invalid run file")
+        except OSError as exc:
+            raise ValueError("Invalid run file") from exc
         with self.engine.begin() as conn:
             conn.exec_driver_sql("BEGIN IMMEDIATE")
-            row = (
-                conn.execute(text("SELECT * FROM catalog_runs WHERE id=:id"), {"id": run_id})
-                .mappings()
-                .first()
-            )
+            row = conn.execute(query, {"id": run_id}).mappings().first()
+            if row != checked:
+                raise Changed(run_id)
             if row is None or row["status"] not in ("draft", "partial"):
                 raise ValueError("Run cannot be applied")
             video = row["video_id"]
