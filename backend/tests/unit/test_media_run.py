@@ -82,6 +82,33 @@ def test_separate_runs_keep_individual_evidence_and_capture(capture, monkeypatch
         run.process_capture(capture, "r_first", worker=object())
 
 
+def test_collision_between_thumbnail_and_frame_ocr(capture, monkeypatch):
+    path = "frames/000001.jpg"
+    normalized = json.loads((capture / "normalized.json").read_text(encoding="utf-8"))
+    normalized["thumbnails"] = [{"name": "thumbnail", "file": path}]
+    (capture / "normalized.json").write_text(json.dumps(normalized), encoding="utf-8")
+    frames = [Keyframe(file=path, t=3, scene=1, hash="0" * 16)]
+    lines = [
+        OcrLine(frame=path, t=3, text="video text", bbox=[0, 0, 1, 1], score=0.9),
+        OcrLine(frame=path, t=None, text="thumbnail text", bbox=[1, 1, 2, 2], score=0.8),
+    ]
+    monkeypatch.setattr(run.stt, "transcribe_capture", lambda *args: "video.mp4")
+    monkeypatch.setattr(run, "extract_keyframes", lambda out: frames)
+    monkeypatch.setattr(run.ocr, "process_ocr", lambda cap, out: lines)
+    out = run.process_capture(capture, "r_collision", worker=object())
+    timeline = json.loads((out / "timeline.json").read_text(encoding="utf-8"))
+    assert [line["text"] for line in timeline["thumbnails"][0]["ocr"]] == ["thumbnail text"]
+    assert [(line["text"], line["t"]) for seg in timeline["segments"] for line in seg["ocr"]] == [
+        ("video text", 3)
+    ]
+    evidence = json.loads((out / "evidence.json").read_text(encoding="utf-8"))
+    ocr_items = [item for item in evidence["items"] if item["kind"] == "ocr"]
+    assert [(i["id"], i["text"], i["start"]) for i in ocr_items] == [
+        (f"ocr:frame:{path}:000001", "video text", 3),
+        (f"ocr:thumbnail:{path}:000001", "thumbnail text", None),
+    ]
+
+
 def test_failure_does_not_publish_or_change_prior_run(capture, monkeypatch):
     parent = capture.parent.parent / "runs"
     old = parent / "r_old"

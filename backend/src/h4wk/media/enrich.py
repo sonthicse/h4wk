@@ -16,8 +16,10 @@ def enrich(
 ) -> None:
     by_image = defaultdict(list)
     for line in lines:
-        by_image[line.frame].append(OcrText(text=line.text, bbox=line.bbox))
-    timeline.thumbnails = [ThumbnailAnalysis(file=file, ocr=by_image[file]) for file in thumbnails]
+        by_image[(line.frame, line.t)].append(OcrText(text=line.text, bbox=line.bbox))
+    timeline.thumbnails = [
+        ThumbnailAnalysis(file=file, ocr=by_image[(file, None)]) for file in thumbnails
+    ]
     speech = timeline.segments
     segments = list(speech)
     i = 0
@@ -36,7 +38,9 @@ def enrich(
             segment = silent
         position = {"frame": frame.file, "t": frame.t}
         segment.frames.append(Frame(**position))
-        segment.ocr.extend(FrameOcr(**position, **row.model_dump()) for row in by_image[frame.file])
+        segment.ocr.extend(
+            FrameOcr(**position, **row.model_dump()) for row in by_image[(frame.file, frame.t)]
+        )
     timeline.segments = sorted(segments, key=lambda s: s.start)
     for idx, segment in enumerate(timeline.segments, 1):
         segment.id = f"seg_{idx:04d}"

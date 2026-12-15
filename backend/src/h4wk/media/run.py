@@ -92,12 +92,14 @@ def _evidence(
         FrameEvidence(id=f"thumbnail:{file}", frame=file, start=None)
         for file in dict.fromkeys(t.file for t in data.thumbnails if t.file)
     )
-    counts: dict[str, int] = {}
+    counts: dict[tuple[str, str], int] = {}
     for line in lines:
-        counts[line.frame] = counts.get(line.frame, 0) + 1
+        origin = "thumbnail" if line.t is None else "frame"
+        key = (origin, line.frame)
+        counts[key] = counts.get(key, 0) + 1
         items.append(
             OcrEvidence(
-                id=f"ocr:{line.frame}:{counts[line.frame]:06d}",
+                id=f"ocr:{origin}:{line.frame}:{counts[key]:06d}",
                 frame=line.frame,
                 start=line.t,
                 text=line.text,
