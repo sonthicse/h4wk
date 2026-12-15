@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx2
 import pytest
 
-from h4wk.collectors.base import Blocked, QuotaExceeded
+from h4wk.collectors.base import Blocked, QuotaExceeded, Transient
 from h4wk.collectors.providers.apify import AmbiguousStart, Apify
 
 TOKEN = "fake-token"
@@ -43,7 +43,7 @@ def test_start_resume_and_paginate():
     api = Apify(TOKEN, client=httpx2.Client(transport=httpx2.MockTransport(handler)), page_size=1)
     run = api.start("comments", "https://www.youtube.com/watch?v=h4wkDemo001")
     assert run == "run1"
-    result = api.read("comments", run)
+    result = api.read("comments", run, limit=1000)
     assert result.complete
     assert [(c.id, c.parent_id, c.like_count) for c in result.comments] == [
         ("a", None, 0),
@@ -76,7 +76,7 @@ def test_quota_and_retry_after():
         ),
     )
     with pytest.raises(QuotaExceeded) as exc:
-        api.read("comments", "run1")
+        api.read("comments", "run1", limit=1000)
     assert exc.value.retry_after == "42"
 
 
@@ -111,7 +111,7 @@ def test_missing_pages_and_errors_not_complete(rows, headers):
         return httpx2.Response(200, json=rows, headers=headers)
 
     result = Apify(TOKEN, client=httpx2.Client(transport=httpx2.MockTransport(handler))).read(
-        "comments", "run1"
+        "comments", "run1", limit=1000
     )
     assert not result.complete
 
@@ -151,6 +151,47 @@ def test_video_fixture_and_limit():
     assert result.channels[0].subscriber_count == 0
 
 
+def test_resume_requires_original_limit():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if request.method == "POST":
+            return httpx2.Response(201, json={"data": {"id": "run1"}})
+        if "/actor-runs/" in request.url.path:
+            return httpx2.Response(
+                200, json={"data": {"status": "SUCCEEDED", "defaultDatasetId": "ds1"}}
+            )
+        return httpx2.Response(
+            200,
+            json=[{"cid": "a", "comment": "hello"}],
+            headers={
+                "x-apify-pagination-total": "1",
+                "x-apify-pagination-offset": "0",
+                "x-apify-pagination-count": "1",
+            },
+        )
+
+    api = Apify(TOKEN, client=httpx2.Client(transport=httpx2.MockTransport(handler)))
+    run = api.start("comments", "https://www.youtube.com/watch?v=h4wkDemo001", limit=1)
+    with pytest.raises(TypeError):
+        api.read("comments", run)
+    assert not api.read("comments", run, limit=1).complete
+    assert sum(r.method == "POST" for r in calls) == 1
+
+
+@pytest.mark.parametrize("data", [{"status": []}, {"status": {}}, {}, {"status": None}])
+def test_invalid_run_status_is_transient(data):
+    api = Apify(
+        TOKEN,
+        client=httpx2.Client(
+            transport=httpx2.MockTransport(lambda r: httpx2.Response(200, json={"data": data}))
+        ),
+    )
+    with pytest.raises(Transient):
+        api.read("comments", "run1", limit=1)
+
+
 def test_redirect_not_followed():
     seen = []
 
@@ -162,5 +203,5 @@ def test_redirect_not_followed():
         TOKEN, client=httpx2.Client(transport=httpx2.MockTransport(handler), follow_redirects=True)
     )
     with pytest.raises(Blocked):
-        api.read("videos", "run1")
+        api.read("videos", "run1", limit=1000)
     assert len(seen) == 1

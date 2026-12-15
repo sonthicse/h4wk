@@ -96,7 +96,8 @@ class Apify:
             raise AmbiguousStart("Apify start outcome unknown") from None
         return run_id
 
-    def read(self, kind: Kind, run_id: str, *, limit: int = 1000) -> ApifyResult:
+    def read(self, kind: Kind, run_id: str, *, limit: int) -> ApifyResult:
+        """Caller phải truyền lại giới hạn đã dùng khi khởi tạo run."""
         if (
             kind not in ACTORS
             or not isinstance(run_id, str)
@@ -112,6 +113,8 @@ class Apify:
             status = data["status"]
         except (ValueError, KeyError, TypeError):
             raise Transient("Apify returned invalid run") from None
+        if not isinstance(status, str):
+            raise Transient("Apify returned invalid run")
         if status in {"READY", "RUNNING"}:
             raise Transient("Apify run is not finished")
         if status != "SUCCEEDED":
