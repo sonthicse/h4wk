@@ -17,6 +17,13 @@ class EntityRow(SQLModel, table=True):
     __tablename__ = "entities"
     id: str = Field(primary_key=True)
     name: str
+    data: str | None = None
+
+
+class EntitySnapshotRow(SQLModel, table=True):
+    __tablename__ = "entity_snapshots"
+    fingerprint: str = Field(primary_key=True)
+    data: str
 
 
 class SessionRow(SQLModel, table=True):

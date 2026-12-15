@@ -9,6 +9,7 @@ def _make_examples(config_dir: Path) -> None:
     config_dir.mkdir()
     (config_dir / "sources.toml.example").write_text("# mẫu sources\n", encoding="utf-8")
     (config_dir / "ai.toml.example").write_text("# mẫu ai\n", encoding="utf-8")
+    (config_dir / "entities.toml.example").write_text("# mẫu entity\n", encoding="utf-8")
 
 
 def test_init_creates_data_dir(tmp_path: Path) -> None:
@@ -25,6 +26,7 @@ def test_init_copies_examples_to_toml(tmp_path: Path) -> None:
     init_workspace(data_dir=tmp_path / "data", config_dir=config_dir)
     assert (config_dir / "sources.toml").read_text(encoding="utf-8") == "# mẫu sources\n"
     assert (config_dir / "ai.toml").read_text(encoding="utf-8") == "# mẫu ai\n"
+    assert not (config_dir / "entities.toml").exists()
 
 
 def test_init_does_not_overwrite_existing_toml(tmp_path: Path) -> None:

@@ -1,17 +1,19 @@
+import fcntl
 import hashlib
 import json
 import re
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, Field, TypeAdapter
-from sqlmodel import Session
+from pydantic import AfterValidator, Field
+from sqlmodel import Session, select
 
-from h4wk.core import tomlw
-from h4wk.core.config import config_dir, data_dir
-from h4wk.core.config_models import load_toml
-from h4wk.core.db import EntityRow
+from h4wk.core.config import data_dir
+from h4wk.core.db import EntityRow, EntitySnapshotRow, get_engine
 from h4wk.core.types import VN_TZ, Contract, VnDatetime
 
 
@@ -34,39 +36,29 @@ class EntitiesConfig(Contract):
     entities: Annotated[list[Entity], AfterValidator(_unique_ids)] = []
 
 
-def entities_file() -> Path:
-    return config_dir() / "entities.toml"
-
-
-def _legacy_file() -> Path:
-    return data_dir() / "entities.json"
-
-
-def migrate_legacy() -> bool:
-    old = _legacy_file()
-    if entities_file().exists() or not old.is_file():
-        return False
-    items = TypeAdapter(list[Entity]).validate_python(json.loads(old.read_text(encoding="utf-8")))
-    _save(items)
-    old.replace(old.with_name("entities.json.migrated"))
-    return True
+def _entity(row: EntityRow) -> Entity:
+    if row.data is None:
+        return Entity(id=row.id, name=row.name)
+    return Entity.model_validate_json(row.data)
 
 
 def load_entities() -> list[Entity]:
-    migrate_legacy()
-    path = entities_file()
-    if not path.is_file():
-        return []
-    return load_toml(path, EntitiesConfig).entities
+    with Session(get_engine()) as session:
+        return [
+            _entity(row) for row in session.exec(select(EntityRow).order_by(EntityRow.id)).all()
+        ]
 
 
-def _save(entities: list[Entity]) -> None:
-    path = entities_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data = EntitiesConfig(entities=entities).model_dump(mode="json")
-    tmp = path.with_suffix(".toml.tmp")
-    tmp.write_text(tomlw.dumps(data), encoding="utf-8")
-    tmp.replace(path)
+@contextmanager
+def _refs_lock() -> Iterator[None]:
+    root = data_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / ".entity-refs.lock").open("a+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 def add_entity(
@@ -77,19 +69,23 @@ def add_entity(
     abbreviations: list[str],
     description: str | None = None,
 ) -> Entity:
-    entities = load_entities()
-    entity = Entity(
-        id=f"e_{len(entities) + 1:02d}",
-        name=name,
-        aliases=aliases,
-        abbreviations=abbreviations,
-        description=description,
-    )
-    entities.append(entity)
-    _save(entities)
-    session.add(EntityRow(id=entity.id, name=entity.name))
-    session.commit()
-    return entity
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    try:
+        rows = session.exec(select(EntityRow)).all()
+        next_id = max((int(row.id[2:]) for row in rows), default=0) + 1
+        entity = Entity(
+            id=f"e_{next_id:02d}",
+            name=name,
+            aliases=aliases,
+            abbreviations=abbreviations,
+            description=description,
+        )
+        session.add(EntityRow(id=entity.id, name=entity.name, data=entity.model_dump_json()))
+        session.commit()
+        return entity
+    except Exception:
+        session.rollback()
+        raise
 
 
 class NotFound(LookupError):
@@ -108,19 +104,20 @@ def get_entity(entity_id: str) -> Entity:
 
 
 def update_entity(session: Session, entity_id: str, **fields: object) -> Entity:
-    entities = load_entities()
-    for i, entity in enumerate(entities):
-        if entity.id == entity_id:
-            entities[i] = Entity.model_validate({**entity.model_dump(), **fields})
-            _save(entities)
-            row = session.get(EntityRow, entity_id)
-            if row is None:
-                row = EntityRow(id=entity_id, name=entities[i].name)
-            row.name = entities[i].name
-            session.add(row)
-            session.commit()
-            return entities[i]
-    raise NotFound(entity_id)
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    try:
+        row = session.get(EntityRow, entity_id)
+        if row is None:
+            raise NotFound(entity_id)
+        entity = Entity.model_validate({**_entity(row).model_dump(), **fields})
+        row.name = entity.name
+        row.data = entity.model_dump_json()
+        session.add(row)
+        session.commit()
+        return entity
+    except Exception:
+        session.rollback()
+        raise
 
 
 RefKind = Literal["face", "image"]
@@ -183,11 +180,12 @@ def add_ref(entity_id: str, kind: RefKind, data: bytes) -> RefImage:
     d = refs_dir(entity_id, kind)
     d.mkdir(parents=True, exist_ok=True)
     path = d / f"{hashlib.sha256(data).hexdigest()[:16]}.{ext}"
-    if not path.exists():
-        tmp = path.with_suffix(".tmp")
-        tmp.write_bytes(data)
-        tmp.replace(path)
-    return _ref(entity_id, kind, path)
+    with _refs_lock():
+        if not path.exists():
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            tmp.replace(path)
+        return _ref(entity_id, kind, path)
 
 
 def ref_path(entity_id: str, kind: RefKind, file: str) -> Path:
@@ -207,4 +205,76 @@ def ref_counts(entity_id: str) -> dict[str, int]:
 
 
 def delete_ref(entity_id: str, kind: RefKind, file: str) -> None:
-    ref_path(entity_id, kind, file).unlink()
+    with _refs_lock():
+        ref_path(entity_id, kind, file).unlink()
+
+
+def snapshot_entities() -> str:
+    with _refs_lock(), Session(get_engine()) as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        try:
+            rows = session.exec(select(EntityRow).order_by(EntityRow.id)).all()
+            snapshot = []
+            for row in rows:
+                entity = _entity(row)
+                refs: dict[str, list[dict[str, str]]] = {"face": [], "image": []}
+                for kind in ("face", "image"):
+                    directory = refs_dir(entity.id, kind)
+                    files = (
+                        sorted(p for p in directory.iterdir() if REF_FILE.match(p.name))
+                        if directory.is_dir()
+                        else []
+                    )
+                    for path in files:
+                        data = path.read_bytes()
+                        digest = hashlib.sha256(data).hexdigest()
+                        relative = Path("entity-snapshot-images") / digest
+                        target = data_dir() / relative
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        if not target.exists():
+                            with tempfile.NamedTemporaryFile(
+                                dir=target.parent, delete=False
+                            ) as tmp:
+                                temp = Path(tmp.name)
+                                try:
+                                    tmp.write(data)
+                                    tmp.flush()
+                                    temp.replace(target)
+                                finally:
+                                    temp.unlink(missing_ok=True)
+                        elif hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+                            raise ValueError("snapshot image integrity failure")
+                        refs[kind].append(
+                            {"file": path.name, "sha256": digest, "path": relative.as_posix()}
+                        )
+                snapshot.append({"entity": entity.model_dump(mode="json"), "refs": refs})
+            payload = json.dumps(
+                snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            )
+            fingerprint = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+            if session.get(EntitySnapshotRow, fingerprint) is None:
+                session.add(EntitySnapshotRow(fingerprint=fingerprint, data=payload))
+            session.commit()
+            return fingerprint
+        except Exception:
+            session.rollback()
+            raise
+
+
+def load_snapshot(fingerprint: str) -> list[dict]:
+    with Session(get_engine()) as session:
+        row = session.get(EntitySnapshotRow, fingerprint)
+        if row is None:
+            raise NotFound(fingerprint)
+        if hashlib.sha256(row.data.encode("utf-8")).hexdigest() != fingerprint:
+            raise ValueError("snapshot integrity failure")
+        snapshot = json.loads(row.data)
+        for item in snapshot:
+            for images in item["refs"].values():
+                for image in images:
+                    path = data_dir() / "entity-snapshot-images" / image["sha256"]
+                    if image["path"] != path.relative_to(data_dir()).as_posix():
+                        raise ValueError("snapshot image path integrity failure")
+                    if hashlib.sha256(path.read_bytes()).hexdigest() != image["sha256"]:
+                        raise ValueError("snapshot image integrity failure")
+        return snapshot

@@ -36,10 +36,10 @@ def test_init_moves_old_entities_and_watchlist_to_config(data_dir, config_dir):
     for _ in range(2):
         init_workspace(data_dir, config_dir)
 
-    assert (config_dir / "entities.toml").is_file()
-    assert not (data_dir / "entities.json").exists()
-    assert (data_dir / "entities.json.migrated").is_file()
-    assert [(e.id, e.aliases) for e in load_entities()] == [("e_01", ["Ông A"])]
+    assert not (config_dir / "entities.toml").exists()
+    assert (data_dir / "entities.json").is_file()
+    assert not (data_dir / "entities.json.migrated").exists()
+    assert load_entities() == []
     assert (config_dir / "watchlist.toml").is_file()
     [channel] = service.load_channels()
     assert (channel.id, channel.channel_id, channel.level) == ("w_002", "UC123", "metadata")
