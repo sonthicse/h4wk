@@ -28,8 +28,7 @@ from h4wk.collectors.models import (
     Video,
 )
 from h4wk.collectors.targets import Target, TargetKind
-from h4wk.core.config import config_dir
-from h4wk.core.config_models import SourcesConfig, load_toml
+from h4wk.core.settings import load_sources
 
 MEDIA_FORMAT = "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b"
 AUTO_ORIG = "vi-orig"
@@ -318,6 +317,5 @@ class YtDlpCollector:
 
 
 def from_config() -> YtDlpCollector:
-    path = config_dir() / "sources.toml"
-    cfg = load_toml(path, SourcesConfig) if path.exists() else SourcesConfig()
+    cfg = load_sources()
     return YtDlpCollector(cookies_file=cfg.sources.ytdlp.cookies_file)

@@ -1,13 +1,19 @@
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import httpx2
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Field, Session, SQLModel
 
-from h4wk.collectors.base import Blocked, QuotaExceeded, Transient
-from h4wk.collectors.models import Channel, Comment, Video
+from h4wk.collectors.base import Blocked, FetchResult, Health, QuotaExceeded, Transient, Unsupported
+from h4wk.collectors.models import Cap, Channel, Comment, Normalized, Video
+from h4wk.collectors.targets import Target, TargetKind
+from h4wk.core import secrets
+from h4wk.core.db import get_engine
 
 API = "https://api.apify.com/v2"
 ACTORS = {"videos": "streamers~youtube-scraper", "comments": "streamers~youtube-comments-scraper"}
@@ -190,3 +196,90 @@ class Apify:
                 return result
             if not count:
                 return result
+
+
+class ApifyRunRow(SQLModel, table=True):
+    __tablename__ = "apify_runs"
+    collection_id: str = Field(primary_key=True)
+    kind: str = Field(primary_key=True)
+    target: str = Field(primary_key=True)
+    limit: int
+    run_id: str | None = None
+
+
+class ApifyCollector:
+    name = "apify"
+    capabilities = {Cap.VIDEO_METADATA, Cap.CHANNEL_VIDEOS, Cap.PLAYLIST_VIDEOS, Cap.COMMENTS}
+    version = None
+
+    def __init__(self, limit: int = 1000) -> None:
+        self.limit = limit
+
+    def health_check(self) -> Health:
+        return Health(
+            bool(secrets.get("APIFY_API_TOKEN")),
+            "Key configured" if secrets.get("APIFY_API_TOKEN") else "Key not configured",
+        )
+
+    def fetch(self, cap: Cap, target: Target, workdir: Path) -> FetchResult:
+        raise Unsupported("Apify requires a durable collection ID")
+
+    def fetch_for_collection(
+        self, cap: Cap, target: Target, workdir: Path, collection_id: str
+    ) -> FetchResult:
+        if cap == Cap.COMMENTS and target.kind == TargetKind.VIDEO:
+            kind: Kind = "comments"
+        elif cap == Cap.VIDEO_METADATA and target.kind == TargetKind.VIDEO:
+            kind = "videos"
+        elif cap == Cap.CHANNEL_VIDEOS and target.kind == TargetKind.CHANNEL:
+            kind = "videos"
+        elif cap == Cap.PLAYLIST_VIDEOS and target.kind == TargetKind.PLAYLIST:
+            kind = "videos"
+        else:
+            raise Unsupported("Apify does not support this request")
+        token = secrets.get("APIFY_API_TOKEN")
+        if not token:
+            raise Blocked("APIFY_API_TOKEN is not set")
+        engine = get_engine()
+        ApifyRunRow.__table__.create(engine, checkfirst=True)
+        key = (collection_id, kind, target.url)
+        with Session(engine) as session:
+            row = session.get(ApifyRunRow, key)
+            if row is None:
+                row = ApifyRunRow(
+                    collection_id=collection_id, kind=kind, target=target.url, limit=self.limit
+                )
+                session.add(row)
+                try:
+                    session.commit()
+                except IntegrityError:
+                    session.rollback()
+                    raise Blocked("Apify start already reserved") from None
+                api = Apify(token)
+                run_id = api.start(kind, target.url, limit=row.limit)
+                row.run_id = run_id
+                session.add(row)
+                session.commit()
+            else:
+                api = Apify(token)
+            if not row.run_id:
+                raise AmbiguousStart("Apify start outcome unknown")
+            result = api.read(kind, row.run_id, limit=row.limit)
+        if not result.complete:
+            raise Transient("Apify dataset incomplete")
+        data: dict[str, Any] = {"schema": "h4wk.normalized/1"}
+        if cap == Cap.COMMENTS:
+            data["comments"] = result.comments
+        elif cap == Cap.VIDEO_METADATA:
+            video = next((v for v in result.videos if v.id == target.id), None)
+            if video is None:
+                raise Transient("Apify video metadata missing")
+            data["video"] = video
+            data["channel"] = next((c for c in result.channels if c.id == video.channel_id), None)
+        else:
+            data["video_ids"] = [v.id for v in result.videos]
+        return FetchResult(Normalized.model_validate(data))
+
+
+def from_config() -> ApifyCollector:
+    return ApifyCollector()

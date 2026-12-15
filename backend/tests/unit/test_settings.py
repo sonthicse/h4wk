@@ -151,6 +151,6 @@ def test_watchlist_settings_roundtrip(client, config_dir) -> None:
     r = client.put("/api/settings/watchlist", json={"threads_per_channel": 3, "initial_videos": 20})
     assert r.status_code == 200, r.text
     assert r.json()["threads_per_channel"] == 3 and r.json()["initial_videos"] == 20
-    text = (config_dir / "sources.toml").read_text(encoding="utf-8")
-    assert "threads_per_channel = 3" in text and "initial_videos = 20" in text
+    assert not (config_dir / "sources.toml").exists()
+    assert client.get("/api/settings/watchlist").json()["threads_per_channel"] == 3
     assert client.put("/api/settings/watchlist", json={"threads_per_channel": 0}).status_code == 422

@@ -18,6 +18,8 @@ class SourceName(StrEnum):
     YTDLP = "ytdlp"
     YOUTUBE_API = "youtube_api"
     SUPADATA = "supadata"
+    APIFY = "apify"
+    TRANSCRIPTAPI = "transcriptapi"
 
 
 class SourceConfig(Contract):
@@ -33,6 +35,8 @@ class SourcesSection(Contract):
     ytdlp: YtDlpConfig = YtDlpConfig()
     youtube_api: SourceConfig = SourceConfig()
     supadata: SourceConfig = SourceConfig()
+    apify: SourceConfig = SourceConfig(enabled=False)
+    transcriptapi: SourceConfig = SourceConfig(enabled=False)
 
 
 class CollectSettings(Contract):

@@ -13,9 +13,10 @@ from h4wk.collectors.orchestrator import Orchestrator
 from h4wk.collectors.targets import Target, TargetKind, parse_target
 from h4wk.core import audit, tomlw
 from h4wk.core.config import config_dir, data_dir
-from h4wk.core.config_models import SourcesConfig, WatchChannel, WatchlistConfig, load_toml
-from h4wk.core.db import JobRow, KnownVideoRow, WatchItemRow, get_engine
+from h4wk.core.config_models import WatchChannel, WatchlistConfig, load_toml
+from h4wk.core.db import JobRow, KnownVideoRow, WatchItemRow, as_aware, get_engine
 from h4wk.core.events import record as event
+from h4wk.core.settings import load_sources
 from h4wk.core.types import VN_TZ
 from h4wk.evidence.models import Trigger
 from h4wk.jobs import lanes, pipeline
@@ -46,8 +47,7 @@ def _now() -> datetime:
 
 
 def _settings():
-    path = config_dir() / "sources.toml"
-    return (load_toml(path, SourcesConfig) if path.exists() else SourcesConfig()).watchlist
+    return load_sources().watchlist
 
 
 def trigger_of(item_id: str) -> str:
@@ -233,6 +233,7 @@ def _channel_capture(item: WatchItemRow) -> list[str]:
         CollectLevel.METADATA,
         collector=trigger_of(item.id),
         trigger=Trigger(type="watchlist", watch_item=item.id, event="channel_added"),
+        collection_id=f"watchlist:{item.id}:{as_aware(item.created_at).isoformat()}",
     )
     n = Normalized.model_validate_json((path / "normalized.json").read_text(encoding="utf-8"))
     if n.channel and n.channel.title and not item.title:

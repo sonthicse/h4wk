@@ -3,6 +3,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -20,9 +21,9 @@ from h4wk.collectors.base import (
 )
 from h4wk.collectors.models import Cap, CollectLevel, Normalized
 from h4wk.collectors.targets import Target, TargetKind
-from h4wk.core.config import config_dir
-from h4wk.core.config_models import SourcesConfig, load_toml
+from h4wk.core.config_models import SourcesConfig
 from h4wk.core.db import SourceStateRow, as_aware, get_engine
+from h4wk.core.settings import load_sources
 from h4wk.core.types import VN_TZ
 from h4wk.evidence.models import SourceCall, SourceStatus, Trigger
 from h4wk.evidence.writer import CaptureWriter
@@ -147,14 +148,19 @@ class Orchestrator:
         cls, root: Path, sources: SourcesConfig | None = None, **kwargs: object
     ) -> "Orchestrator":
         if sources is None:
-            path = config_dir() / "sources.toml"
-            sources = load_toml(path, SourcesConfig) if path.exists() else SourcesConfig()
+            sources = load_sources()
         collectors = {name: make() for name, make in registry.COLLECTORS.items()}
         settings = Settings.from_sources(sources, list(collectors))
         return cls(collectors, settings, root, **kwargs)  # type: ignore[arg-type]
 
     def collect(
-        self, target: Target, level: CollectLevel, *, collector: str, trigger: Trigger
+        self,
+        target: Target,
+        level: CollectLevel,
+        *,
+        collector: str,
+        trigger: Trigger,
+        collection_id: str | None = None,
     ) -> Path:
         if target.kind == TargetKind.VIDEO:
             base, caps = self.root / "videos" / target.id, LEVEL_CAPS[level]
@@ -176,7 +182,7 @@ class Orchestrator:
             merged: dict = {"schema": "h4wk.normalized/1", "provenance": {}}
             calls: list[SourceCall] = []
             for cap in caps:
-                provider, part = self._collect_cap(cap, target, writer, calls)
+                provider, part = self._collect_cap(cap, target, writer, calls, collection_id)
                 if provider and part is not None:
                     for f in CAP_FIELDS[cap]:
                         merged[f] = getattr(part, f)
@@ -199,7 +205,12 @@ class Orchestrator:
         return list(dict.fromkeys(part.video_ids))
 
     def _collect_cap(
-        self, cap: Cap, target: Target, writer: _Workdirs, calls: list[SourceCall]
+        self,
+        cap: Cap,
+        target: Target,
+        writer: _Workdirs,
+        calls: list[SourceCall],
+        collection_id: str | None = None,
     ) -> tuple[str | None, Normalized | None]:
         candidates = [
             n
@@ -213,7 +224,7 @@ class Orchestrator:
             if self.state.suspended(name):
                 calls.append(SourceCall(provider=name, what=cap, status=SourceStatus.SUSPENDED))
                 continue
-            result, stop = self._try_source(name, cap, target, writer, calls)
+            result, stop = self._try_source(name, cap, target, writer, calls, collection_id)
             if result is not None:
                 return name, result
             if stop:
@@ -222,7 +233,13 @@ class Orchestrator:
         return None, None
 
     def _try_source(
-        self, name: str, cap: Cap, target: Target, writer: _Workdirs, calls: list[SourceCall]
+        self,
+        name: str,
+        cap: Cap,
+        target: Target,
+        writer: _Workdirs,
+        calls: list[SourceCall],
+        collection_id: str | None = None,
     ) -> tuple[Normalized | None, bool]:
         source = self.collectors[name]
         for attempt in range(TRANSIENT_RETRIES + 1):
@@ -231,13 +248,40 @@ class Orchestrator:
             try:
                 if name in self.settings.fault_injection:
                     raise Blocked("fault_injection")
-                result = source.fetch(cap, target, writer.workdir(name))
+                if name == "apify" and collection_id:
+                    from h4wk.collectors.providers.apify import ApifyCollector
+
+                    if isinstance(source, ApifyCollector):
+                        result = source.fetch_for_collection(
+                            cap, target, writer.workdir(name), collection_id
+                        )
+                    else:
+                        result = source.fetch(cap, target, writer.workdir(name))
+                else:
+                    result = source.fetch(cap, target, writer.workdir(name))
             except CollectorError as e:
                 status = next(st for tp, st in _ERROR_STATUS if isinstance(e, tp))
                 calls.append(self._call(name, cap, status, started, t0, error=str(e)))
                 self.state.record(name, failed=isinstance(e, _COUNTED), error=str(e))
                 if isinstance(e, Transient) and attempt < TRANSIENT_RETRIES:
-                    self.sleep(2**attempt)
+                    delay = float(2**attempt)
+                    retry_after = getattr(e, "retry_after", None)
+                    if retry_after:
+                        try:
+                            delay = max(delay, float(retry_after))
+                        except ValueError:
+                            try:
+                                delay = max(
+                                    delay,
+                                    (
+                                        parsedate_to_datetime(retry_after) - self.now()
+                                    ).total_seconds(),
+                                )
+                            except (TypeError, ValueError, OverflowError):
+                                pass
+                    if delay > 60:
+                        return None, False
+                    self.sleep(delay)
                     continue
                 return None, isinstance(e, NotFound)
             calls.append(self._call(name, cap, SourceStatus.OK, started, t0, cost=result.cost))

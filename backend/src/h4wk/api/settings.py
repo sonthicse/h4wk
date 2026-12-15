@@ -21,7 +21,7 @@ from h4wk.jobs import lanes
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 ActorDep = Annotated[str, Depends(current_actor)]
-SourceName = Literal["ytdlp", "youtube_api", "supadata"]
+SourceName = Literal["ytdlp", "youtube_api", "supadata", "apify", "transcriptapi"]
 
 
 class SourceUsage(BaseModel):

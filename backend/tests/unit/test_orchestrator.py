@@ -98,6 +98,25 @@ def _collect(orch: Orchestrator, level: CollectLevel = CollectLevel.TEXT) -> Man
     return Manifest.model_validate_json((cap_dir / "manifest.json").read_text("utf-8"))
 
 
+def test_retry_after_bounded_and_fallback_recorded(root: Path, clock: Clock) -> None:
+    error = Transient("temporary")
+    error.retry_after = "15"
+    first = FakeCollector("first", {Cap.COMMENTS}, {Cap.COMMENTS: [error] * 4})
+    second = FakeCollector("second", {Cap.COMMENTS})
+    orch = _orch([first, second], clock, root)
+    delays: list[float] = []
+    orch.sleep = delays.append
+    manifest = _collect(orch)
+    assert delays == [15, 15, 15]
+    assert _calls(manifest, Cap.COMMENTS) == [
+        ("first", "failed"),
+        ("first", "failed"),
+        ("first", "failed"),
+        ("first", "failed"),
+        ("second", "ok"),
+    ]
+
+
 def _norm(m: Manifest, data_dir: Path) -> Normalized:
     d = data_dir / "videos" / VID / "captures"
     latest = sorted(p for p in d.iterdir())[-1]

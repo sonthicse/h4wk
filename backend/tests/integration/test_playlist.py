@@ -55,9 +55,10 @@ def test_playlist_makes_one_job_per_video(client: TestClient, source, data_dir: 
 
 
 def test_playlist_is_capped_by_config(client: TestClient, source, config_dir: Path) -> None:
-    (config_dir / "sources.toml").write_text(
-        "[collect]\nplaylist_max_videos = 2\n", encoding="utf-8"
-    )
+    from h4wk.core.config_models import SourcesConfig
+    from h4wk.core.settings import save_sources
+
+    save_sources(SourcesConfig.model_validate({"collect": {"playlist_max_videos": 2}}))
     r = client.post("/api/collect", json={"url": PLAYLIST})
     assert [j["video_id"] for j in r.json()] == IDS[:2]
 

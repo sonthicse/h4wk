@@ -1,12 +1,22 @@
 import math
 import re
+from pathlib import Path
 from typing import Any
 
 import httpx2
 
-from h4wk.collectors.base import Blocked, NotFound, QuotaExceeded, Transient, Unsupported
-from h4wk.collectors.models import Transcript, TranscriptKind, TranscriptSegment
-from h4wk.collectors.targets import VIDEO_ID
+from h4wk.collectors.base import (
+    Blocked,
+    FetchResult,
+    Health,
+    NotFound,
+    QuotaExceeded,
+    Transient,
+    Unsupported,
+)
+from h4wk.collectors.models import Cap, Normalized, Transcript, TranscriptKind, TranscriptSegment
+from h4wk.collectors.targets import VIDEO_ID, Target, TargetKind
+from h4wk.core import secrets
 
 API = "https://transcriptapi.com/api/v2/youtube/transcript"
 LANGUAGE = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*")
@@ -92,8 +102,37 @@ def fetch_transcript(
         except ValueError:
             body = None
         if response.status_code != 200:
-            raise _error(response.status_code, body)
+            error = _error(response.status_code, body)
+            error.retry_after = response.headers.get("Retry-After")
+            raise error
         return _normalize(body, video_id, language)
     finally:
         if own_client:
             http.close()
+
+
+class TranscriptAPICollector:
+    name = "transcriptapi"
+    capabilities = {Cap.TRANSCRIPTS}
+    version = None
+
+    def fetch(self, cap: Cap, target: Target, workdir: Path) -> FetchResult:
+        if cap != Cap.TRANSCRIPTS or target.kind != TargetKind.VIDEO:
+            raise Unsupported("TranscriptAPI does not support this request")
+        token = secrets.get("TRANSCRIPTAPI_API_KEY")
+        if not token:
+            raise Blocked("TRANSCRIPTAPI_API_KEY is not set")
+        transcript = fetch_transcript(target.id, "vi", token)
+        return FetchResult(
+            Normalized.model_validate({"schema": "h4wk.normalized/1", "transcripts": [transcript]})
+        )
+
+    def health_check(self) -> Health:
+        return Health(
+            bool(secrets.get("TRANSCRIPTAPI_API_KEY")),
+            "Key configured" if secrets.get("TRANSCRIPTAPI_API_KEY") else "Key not configured",
+        )
+
+
+def from_config() -> TranscriptAPICollector:
+    return TranscriptAPICollector()

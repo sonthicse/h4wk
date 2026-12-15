@@ -22,6 +22,8 @@ export const sourceLabel: Record<SourceName, string> = {
   ytdlp: 'yt-dlp',
   youtube_api: 'YouTube Data API',
   supadata: 'Supadata',
+  apify: 'Apify',
+  transcriptapi: 'TranscriptAPI',
 }
 
 const source = (name: SourceName) => `/api/settings/sources/${encodeURIComponent(name)}`

@@ -1655,7 +1655,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "ytdlp" | "youtube_api" | "supadata";
+            name: "ytdlp" | "youtube_api" | "supadata" | "apify" | "transcriptapi";
             /** Enabled */
             enabled: boolean;
             /** Fault Injection */
@@ -1717,7 +1717,7 @@ export interface components {
             sources: components["schemas"]["SourceInfo"][];
             /** Priority */
             priority: {
-                [key: string]: ("ytdlp" | "youtube_api" | "supadata")[];
+                [key: string]: ("ytdlp" | "youtube_api" | "supadata" | "apify" | "transcriptapi")[];
             };
             /** Uncovered */
             uncovered: components["schemas"]["Cap"][];
@@ -1733,7 +1733,7 @@ export interface components {
             };
             /** Priority */
             priority?: {
-                [key: string]: ("ytdlp" | "youtube_api" | "supadata")[];
+                [key: string]: ("ytdlp" | "youtube_api" | "supadata" | "apify" | "transcriptapi")[];
             } | null;
         };
         /** StatusCounts */
@@ -3583,7 +3583,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                name: "ytdlp" | "youtube_api" | "supadata";
+                name: "ytdlp" | "youtube_api" | "supadata" | "apify" | "transcriptapi";
             };
             cookie?: never;
         };
@@ -3618,7 +3618,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                name: "ytdlp" | "youtube_api" | "supadata";
+                name: "ytdlp" | "youtube_api" | "supadata" | "apify" | "transcriptapi";
             };
             cookie?: never;
         };
@@ -3649,7 +3649,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                name: "ytdlp" | "youtube_api" | "supadata";
+                name: "ytdlp" | "youtube_api" | "supadata" | "apify" | "transcriptapi";
             };
             cookie?: never;
         };
@@ -3680,7 +3680,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                name: "ytdlp" | "youtube_api" | "supadata";
+                name: "ytdlp" | "youtube_api" | "supadata" | "apify" | "transcriptapi";
             };
             cookie?: never;
         };

@@ -10,6 +10,66 @@ from h4wk.collectors.providers.apify import AmbiguousStart, Apify
 TOKEN = "fake-token"
 
 
+def test_collector_resumes_original_limit_and_separates_jobs(
+    data_dir, dotenv, tmp_path, monkeypatch
+):
+    from h4wk.collectors.models import Cap
+    from h4wk.collectors.providers import apify
+    from h4wk.collectors.targets import Target, TargetKind
+
+    dotenv["APIFY_API_TOKEN"] = TOKEN
+    starts = []
+    reads = []
+
+    class FakeApify:
+        def __init__(self, token):
+            assert token == TOKEN
+
+        def start(self, kind, url, *, limit):
+            starts.append((kind, url, limit))
+            return f"run{len(starts)}"
+
+        def read(self, kind, run_id, *, limit):
+            reads.append((run_id, limit))
+            if len(reads) == 1:
+                raise Transient("pending")
+            return apify.ApifyResult(run_id=run_id, complete=True)
+
+    monkeypatch.setattr(apify, "Apify", FakeApify)
+    target = Target(TargetKind.VIDEO, "h4wkDemo001")
+    with pytest.raises(Transient):
+        apify.ApifyCollector(limit=10).fetch_for_collection(Cap.COMMENTS, target, tmp_path, "job1")
+    apify.ApifyCollector(limit=30).fetch_for_collection(Cap.COMMENTS, target, tmp_path, "job1")
+    apify.ApifyCollector(limit=30).fetch_for_collection(Cap.COMMENTS, target, tmp_path, "job2")
+    assert [x[2] for x in starts] == [10, 30]
+    assert reads == [("run1", 10), ("run1", 10), ("run2", 30)]
+
+
+def test_collector_never_restarts_ambiguous_intent(data_dir, dotenv, tmp_path, monkeypatch):
+    from h4wk.collectors.models import Cap
+    from h4wk.collectors.providers import apify
+    from h4wk.collectors.targets import Target, TargetKind
+
+    dotenv["APIFY_API_TOKEN"] = TOKEN
+    starts = []
+
+    class FakeApify:
+        def __init__(self, token):
+            pass
+
+        def start(self, kind, url, *, limit):
+            starts.append(1)
+            raise AmbiguousStart("unknown")
+
+    monkeypatch.setattr(apify, "Apify", FakeApify)
+    for _ in range(2):
+        with pytest.raises(AmbiguousStart):
+            apify.ApifyCollector().fetch_for_collection(
+                Cap.COMMENTS, Target(TargetKind.VIDEO, "h4wkDemo001"), tmp_path, "job1"
+            )
+    assert starts == [1]
+
+
 def test_start_resume_and_paginate():
     calls = []
 

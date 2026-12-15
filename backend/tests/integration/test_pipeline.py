@@ -192,7 +192,10 @@ def test_ytdlp_disabled_still_collects_text(
     ytapi,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    (config_dir / "sources.toml").write_text("[sources.ytdlp]\nenabled = false\n", encoding="utf-8")
+    from h4wk.core.config_models import SourcesConfig
+    from h4wk.core.settings import save_sources
+
+    save_sources(SourcesConfig.model_validate({"sources": {"ytdlp": {"enabled": False}}}))
     monkeypatch.setattr(
         registry,
         "COLLECTORS",

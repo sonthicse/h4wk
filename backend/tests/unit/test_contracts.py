@@ -87,6 +87,19 @@ def test_alert_api_contracts(model, sample):
         model.model_validate({**sample, "extra": True})
 
 
+def test_new_sources_contract():
+    sample = {
+        "sources": {"apify": {"enabled": True}, "transcriptapi": {"enabled": False}},
+        "priority": {"video.transcripts": ["transcriptapi"]},
+    }
+    cfg = SourcesConfig.model_validate(sample)
+    assert cfg.sources.apify.enabled
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        SourcesConfig.model_validate({"sources": {"apify": {"token": "secret"}}})
+    with pytest.raises(ValidationError, match="list has duplicate items"):
+        SourcesConfig.model_validate({"priority": {"video.transcripts": ["apify", "apify"]}})
+
+
 SHA = "a" * 64
 FID = "f_01JD3Z8K5Q6R7S8T9V0W1X2Y3Z"
 

@@ -15,11 +15,11 @@ from h4wk.collectors.models import CollectLevel, Normalized
 from h4wk.collectors.orchestrator import Orchestrator
 from h4wk.collectors.targets import Target, TargetKind, parse_target
 from h4wk.core import audit, events
-from h4wk.core.config import config_dir, data_dir
-from h4wk.core.config_models import SourcesConfig, load_toml
+from h4wk.core.config import data_dir
 from h4wk.core.db import FindingRow, JobRow, finding_row, get_engine
 from h4wk.core.entities import REF_FILE, load_entities, refs_dir
 from h4wk.core.ids import new_ulid
+from h4wk.core.settings import load_sources
 from h4wk.core.types import VN_TZ
 from h4wk.evidence.models import Manifest, Trigger
 from h4wk.evidence.writer import CAPTURE_TS_FORMAT, list_captures
@@ -119,8 +119,7 @@ def _recent_capture(job: JobRow) -> str | None:
 
 
 def playlist_video_ids(playlist_id: str) -> list[str]:
-    path = config_dir() / "sources.toml"
-    cfg = load_toml(path, SourcesConfig) if path.exists() else SourcesConfig()
+    cfg = load_sources()
     ids = Orchestrator.from_config(root=data_dir()).list_video_ids(
         Target(TargetKind.PLAYLIST, playlist_id)
     )
@@ -146,6 +145,7 @@ def collect(job_id: str) -> None:
                 CollectLevel(job.level),
                 collector=job.trigger,
                 trigger=_trigger(job),
+                collection_id=job.id,
             )
             capture = path.name
             n = Normalized.model_validate_json((path / "normalized.json").read_text("utf-8"))

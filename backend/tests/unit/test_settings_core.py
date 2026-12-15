@@ -16,11 +16,33 @@ def test_toml_round_trip_of_examples(tmp_path: Path) -> None:
         assert model.model_validate(tomllib.loads(text)) == cfg
 
 
-def test_save_and_load_sources(config_dir: Path) -> None:
+def test_save_and_load_sources(config_dir: Path, data_dir: Path) -> None:
+    path = config_dir / "sources.toml"
+    path.write_text("[sources.ytdlp]\nenabled = false\n", encoding="utf-8")
     cfg = SourcesConfig.model_validate({"priority": {"video.metadata": ["ytdlp"]}})
+    assert settings.load_sources() == SourcesConfig()
     settings.save_sources(cfg)
     assert settings.load_sources() == cfg
-    assert (config_dir / "sources.toml").is_file()
+    assert path.read_text(encoding="utf-8") == "[sources.ytdlp]\nenabled = false\n"
+
+
+def test_consumers_use_sqlite_not_toml(config_dir: Path, data_dir: Path) -> None:
+    from h4wk.collectors.providers.ytdlp import from_config
+    from h4wk.watchlist.service import _settings
+
+    (config_dir / "sources.toml").write_text(
+        '[sources.ytdlp]\ncookies_file = "old"\n[watchlist]\ninitial_videos = 99\n',
+        encoding="utf-8",
+    )
+    cfg = SourcesConfig.model_validate(
+        {
+            "sources": {"ytdlp": {"cookies_file": "new"}},
+            "watchlist": {"initial_videos": 3},
+        }
+    )
+    settings.save_sources(cfg)
+    assert from_config().cookies_file == "new"
+    assert _settings().initial_videos == 3
 
 
 def test_secrets_file_is_0600_and_wins_over_env(data_dir: Path, dotenv) -> None:
