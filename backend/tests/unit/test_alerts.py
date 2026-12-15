@@ -1,5 +1,7 @@
 import pytest
+from sqlalchemy import create_engine
 
+from h4wk.alerts import service
 from h4wk.alerts.service import Changed, FindingInput, apply, current_version, decide, detail, mark
 
 
@@ -13,6 +15,57 @@ def finding(source, severity, content="evidence"):
         category="hate",
         severity=severity,
     )
+
+
+def test_apply_in_transaction_and_review(tmp_path, monkeypatch):
+    engine = create_engine(f"sqlite:///{tmp_path / 'alerts.db'}")
+    service.ensure_schema(engine)
+    monkeypatch.setattr(service, "_engine", lambda: engine)
+    original = finding("1", "high")
+    alert = apply("video", [original], 0, complete=True)
+    alert = decide("video", "false_positive", "user:analyst", "", alert.version)
+
+    with engine.connect() as conn:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        result = service.apply_in(
+            conn, "video", [finding("2", "critical")], alert.version, complete=True
+        )
+        assert result.status == "pending"
+        conn.rollback()
+    assert detail("video") == alert
+    assert current_version("video") == alert.version
+
+    with engine.begin() as conn:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        with pytest.raises(Changed):
+            service.apply_in(conn, "video", [], alert.version - 1, complete=True)
+        result = service.apply_in(
+            conn, "video", [finding("2", "medium")], alert.version, complete=False
+        )
+        assert result.status == "false_positive"
+        assert len(result.findings) == 2
+        result = service.apply_in(conn, "video", [], result.version, complete=False)
+        assert result.active
+        result = service.apply_in(
+            conn, "video", [finding("3", "critical")], result.version, complete=False
+        )
+        assert result.status == "pending"
+        result = service.apply_in(conn, "video", [], result.version, complete=True)
+        assert not result.active
+    assert detail("video") == result
+    assert len(result.decisions) == 1
+
+
+def test_apply_in_clean_rollback(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'alerts.db'}")
+    service.ensure_schema(engine)
+    with engine.connect() as conn:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        assert service.apply_in(conn, "clean", [], 0, complete=True) is None
+        assert service.version_in(conn, "clean") == 1
+        conn.rollback()
+    with engine.connect() as conn:
+        assert service.version_in(conn, "clean") == 0
 
 
 def test_escalation_and_history(data_dir):

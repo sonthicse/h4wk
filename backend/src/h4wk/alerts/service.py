@@ -254,11 +254,24 @@ def detail(video_id: str) -> Alert | None:
 def apply(
     video_id: str, findings: list[FindingInput], expected_version: int, complete: bool
 ) -> Alert | None:
+    with _engine().begin() as conn:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        return apply_in(conn, video_id, findings, expected_version, complete=complete)
+
+
+def apply_in(
+    conn: Connection,
+    video_id: str,
+    findings: list[FindingInput],
+    expected_version: int,
+    *,
+    complete: bool,
+) -> Alert | None:
+    """Áp dụng kết quả trong giao dịch ghi do bên gọi quản lý."""
     inputs = {f.key: f for f in findings}
     if len(inputs) != len(findings):
         raise ValueError("Duplicate finding identity")
-    with Session(_engine()) as session:
-        _lock(session)
+    with Session(bind=conn) as session:
         row = _row(session, video_id, expected_version)
         if row is None:
             clean = session.get(CleanVideoVersionRow, video_id)
@@ -267,7 +280,7 @@ def apply(
                     clean = CleanVideoVersionRow(video_id=video_id, version=0)
                 clean.version += 1
                 session.add(clean)
-                session.commit()
+                session.flush()
                 return None
             row = AlertRow(video_id=video_id, version=expected_version)
             session.add(row)
@@ -304,9 +317,7 @@ def apply(
         row.version += 1
         session.add(row)
         session.flush()
-        result = _view(session, row)
-        session.commit()
-        return result
+        return _view(session, row)
 
 
 def decide(
