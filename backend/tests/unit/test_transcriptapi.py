@@ -104,6 +104,25 @@ def test_invalid_response(change) -> None:
         )
 
 
+@pytest.mark.parametrize("start,duration", [(10**400, 1), (1, 10**400), (1e308, 1e308)])
+def test_unrepresentable_timestamps(start, duration) -> None:
+    data = response() | {"transcript": [{"text": "x", "start": start, "duration": duration}]}
+    with pytest.raises(Transient):
+        fetch_transcript(
+            VIDEO, "vi", TOKEN, client=client(lambda r: httpx2.Response(200, json=data))
+        )
+
+
+@pytest.mark.parametrize("token", ["bí-mật", "x\x00y", "x\x7fy", "x\ty"])
+def test_invalid_token_never_reaches_http(token) -> None:
+    def handler(request):
+        pytest.fail("invalid token must not reach HTTP")
+
+    with pytest.raises(Blocked) as exc:
+        fetch_transcript(VIDEO, "vi", token, client=client(handler))
+    assert token not in str(exc.value)
+
+
 @pytest.mark.parametrize("video,lang", [("bad", "vi"), (VIDEO, "vi&x=1"), (VIDEO, "")])
 def test_invalid_input(video, lang) -> None:
     def handler(request):

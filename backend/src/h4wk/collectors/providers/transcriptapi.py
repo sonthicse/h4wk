@@ -43,14 +43,17 @@ def _normalize(data: Any, video_id: str, language: str) -> Transcript:
         if not isinstance(row, dict) or not isinstance(row.get("text"), str):
             raise Transient("TranscriptAPI returned an invalid segment")
         start, duration = row.get("start"), row.get("duration")
-        if any(
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-            or value < 0
-            for value in (start, duration)
-        ) or not math.isfinite(start + duration):
-            raise Transient("TranscriptAPI returned an invalid timestamp")
+        try:
+            if any(
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value < 0
+                for value in (start, duration)
+            ) or not math.isfinite(start + duration):
+                raise Transient("TranscriptAPI returned an invalid timestamp")
+        except OverflowError:
+            raise Transient("TranscriptAPI returned an invalid timestamp") from None
         segments.append(TranscriptSegment(start=start, end=start + duration, text=row["text"]))
     return Transcript(
         kind=TranscriptKind.AUTO if auto else TranscriptKind.UNKNOWN, lang=lang, segments=segments
@@ -64,7 +67,7 @@ def fetch_transcript(
         raise Blocked("Invalid video ID")
     if not isinstance(language, str) or not LANGUAGE.fullmatch(language):
         raise Blocked("Invalid language")
-    if not isinstance(token, str) or not token or any(c in token for c in "\r\n"):
+    if not isinstance(token, str) or not token or any(not 33 <= ord(c) <= 126 for c in token):
         raise Blocked("Invalid TranscriptAPI token")
     own_client = client is None
     http = client or httpx2.Client()
