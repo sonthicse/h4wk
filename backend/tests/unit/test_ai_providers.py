@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 
 import httpx2
 import pytest
@@ -53,7 +54,7 @@ def test_image_fallback_uses_correct_payload_and_secret():
     )
     assert result.provider == "jev"
     assert len(result.attempts) == 2
-    assert json.loads(requests[0].content)["state"] == ["<image:1>", {}]
+    assert json.loads(requests[0].content)["state"] == {"images": ["<image:1>"]}
     assert "media" in json.loads(requests[0].content)
     assert "assets" in json.loads(requests[1].content)
     assert requests[1].headers["authorization"] == "Bearer fake"
@@ -122,3 +123,75 @@ def test_local_never_receives_client_authentication():
         transport=httpx2.MockTransport(handler), headers={"Authorization": "Bearer wrong"}
     )
     ask([Provider("onejev", "local", "http://localhost:9000")], {}, QUESTIONS, client=client)
+
+
+@pytest.mark.parametrize("retry_after", ["60", "Thu, 01 Jan 2026 00:01:00 GMT"])
+def test_long_retry_after_falls_back_without_early_retry(monkeypatch, retry_after):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 1, tzinfo=UTC)
+
+    monkeypatch.setattr("h4wk.analysis.providers.datetime", Clock)
+    monkeypatch.setattr("h4wk.analysis.providers.time.sleep", lambda _: pytest.fail("early retry"))
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx2.Response(429, headers={"Retry-After": retry_after})
+        return httpx2.Response(200, json={"answers": {"safe": {"noul": 0}}})
+
+    client = httpx2.Client(transport=httpx2.MockTransport(handler))
+    result = ask(
+        [
+            Provider("onejev", "local", "http://localhost:9000"),
+            Provider("jev", "cloud", secret="fake"),
+        ],
+        {},
+        QUESTIONS,
+        client=client,
+    )
+    assert len(calls) == 2
+    assert result.attempts[0]["paused_until"] == "2026-01-01T00:01:00+00:00"
+    assert result.model is None
+    assert result.attempts[1]["configured_model"] == "cloud"
+    assert result.attempts[1]["model"] is None
+
+
+def test_no_echo_model_is_success_and_state_is_object():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx2.Response(200, json={"answers": {"safe": {"noul": 0}}})
+
+    client = httpx2.Client(transport=httpx2.MockTransport(handler))
+    result = ask(
+        [
+            Provider("onejev", "local", "http://localhost:9000", images=True),
+            Provider("jev", "cloud", secret="fake"),
+        ],
+        {"task": "check"},
+        QUESTIONS,
+        images=[b"image"],
+        client=client,
+    )
+    assert len(calls) == 1
+    assert json.loads(calls[0].content)["state"] == {"task": "check", "images": ["<image:1>"]}
+    assert result.model is None
+    assert result.attempts[0]["configured_model"] == "local"
+
+
+def test_secret_not_exposed_on_errors(caplog):
+    def handler(request):
+        raise httpx2.ConnectError("fake-secret", request=request)
+
+    client = httpx2.Client(transport=httpx2.MockTransport(handler))
+    provider = Provider("jev", "m", secret="fake-secret")
+    with pytest.raises(ProviderFailure) as error:
+        ask([provider], {}, QUESTIONS, client=client, retries=0)
+    assert (
+        "fake-secret"
+        not in repr(provider) + str(error.value) + repr(error.value.attempts) + caplog.text
+    )
