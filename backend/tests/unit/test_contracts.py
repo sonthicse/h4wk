@@ -269,7 +269,9 @@ WATCHLIST: dict[str, Any] = {
 VALID: list[tuple[Any, dict[str, Any]]] = [
     (Manifest, MANIFEST),
     (Normalized, NORMALIZED),
+    (Normalized, _set("transcripts.0.kind", "unknown")(NORMALIZED)),
     (Timeline, TIMELINE),
+    (Timeline, _set("transcript_kind", "unknown")(TIMELINE)),
     (EntityHit, HIT),
     (Finding, FINDING),
     (Finding, _finding(category="incitement")),

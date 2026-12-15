@@ -1827,7 +1827,7 @@ export interface components {
          * TranscriptKind
          * @enum {string}
          */
-        TranscriptKind: "uploaded" | "auto" | "supadata_ai" | "stt";
+        TranscriptKind: "uploaded" | "auto" | "supadata_ai" | "stt" | "unknown";
         /** TranscriptSegment */
         TranscriptSegment: {
             /** Start */

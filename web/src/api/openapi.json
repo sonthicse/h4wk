@@ -5609,7 +5609,8 @@
           "uploaded",
           "auto",
           "supadata_ai",
-          "stt"
+          "stt",
+          "unknown"
         ],
         "title": "TranscriptKind"
       },
