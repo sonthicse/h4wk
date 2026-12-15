@@ -1,0 +1,305 @@
+"""Danh mục bản thu và phiên phân tích trong SQLite."""
+
+import json
+import re
+from collections.abc import Callable
+from pathlib import Path
+
+from sqlalchemy import Connection, Engine, text
+
+from h4wk.alerts.service import ensure_schema, version_in
+from h4wk.collectors.models import Normalized
+from h4wk.evidence.models import Manifest
+from h4wk.evidence.verify import FileStatus, verify
+from h4wk.evidence.writer import sha256_file
+from h4wk.monitor.comments import MonitorComments
+
+
+class Changed(Exception):
+    """Dữ liệu hiện hành đã đổi từ khi bắt đầu run."""
+
+
+class RunCatalog:
+    def __init__(self, engine: Engine, root: Path):
+        self.engine = engine
+        self.root = root.resolve()
+        ensure_schema(engine)
+        MonitorComments(engine)
+        with engine.begin() as conn:
+            for sql in (
+                """CREATE TABLE IF NOT EXISTS catalog_videos (
+                    id TEXT PRIMARY KEY, title TEXT NOT NULL, current_run_id TEXT,
+                    version INTEGER NOT NULL DEFAULT 0)""",
+                """CREATE TABLE IF NOT EXISTS catalog_captures (
+                    video_id TEXT NOT NULL, capture TEXT NOT NULL, path TEXT NOT NULL,
+                    manifest_hash TEXT NOT NULL, PRIMARY KEY(video_id, capture),
+                    FOREIGN KEY(video_id) REFERENCES catalog_videos(id))""",
+                """CREATE TABLE IF NOT EXISTS catalog_runs (
+                    id TEXT PRIMARY KEY, video_id TEXT NOT NULL, capture TEXT NOT NULL,
+                    entity_fingerprint TEXT NOT NULL, model TEXT NOT NULL, question TEXT NOT NULL,
+                    config TEXT NOT NULL, comments TEXT NOT NULL, alert_version INTEGER NOT NULL,
+                    base_version INTEGER NOT NULL, status TEXT NOT NULL, files TEXT,
+                    FOREIGN KEY(video_id, capture) REFERENCES catalog_captures(video_id, capture),
+                    FOREIGN KEY(entity_fingerprint) REFERENCES entity_snapshots(fingerprint))""",
+                "CREATE INDEX IF NOT EXISTS catalog_runs_video ON catalog_runs(video_id, id)",
+            ):
+                conn.execute(text(sql))
+
+    def register_capture(self, path: Path) -> None:
+        path = path.resolve()
+        if path.parent.name != "captures" or not re.fullmatch(r"\d{8}T\d{6}", path.name):
+            raise ValueError("Invalid capture path")
+        if path.parent.parent.parent != self.root / "videos":
+            raise ValueError("Invalid capture path")
+        manifest = Manifest.model_validate_json((path / "manifest.json").read_bytes())
+        if "normalized.json" not in manifest.files or any(
+            c.status != FileStatus.OK for c in verify(path)
+        ):
+            raise ValueError("Invalid capture files")
+        data = Normalized.model_validate_json((path / "normalized.json").read_bytes())
+        if data.video is None or data.video.id != path.parent.parent.name:
+            raise ValueError("Capture video mismatch")
+        params = {
+            "video": data.video.id,
+            "title": data.video.title,
+            "capture": path.name,
+            "path": str(path.relative_to(self.root)),
+            "hash": sha256_file(path / "manifest.json"),
+        }
+        with self.engine.begin() as conn:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+            conn.execute(
+                text(
+                    "INSERT INTO catalog_videos(id, title) VALUES (:video, :title) "
+                    "ON CONFLICT(id) DO NOTHING"
+                ),
+                params,
+            )
+            existing = conn.execute(
+                text(
+                    "SELECT path, manifest_hash FROM catalog_captures "
+                    "WHERE video_id=:video AND capture=:capture"
+                ),
+                params,
+            ).first()
+            if existing and (
+                existing.path != params["path"] or existing.manifest_hash != params["hash"]
+            ):
+                raise ValueError("Capture already registered with different contents")
+            conn.execute(
+                text(
+                    "INSERT INTO catalog_captures VALUES (:video, :capture, :path, :hash) "
+                    "ON CONFLICT DO NOTHING"
+                ),
+                params,
+            )
+
+    def _comments(self, conn: Connection, video: str) -> str:
+        rows = conn.execute(
+            text(
+                "SELECT comment_id, version, observed FROM monitor_comments "
+                "WHERE video_id=:video ORDER BY comment_id"
+            ),
+            {"video": video},
+        ).all()
+        return json.dumps([list(row) for row in rows], separators=(",", ":"))
+
+    def start_run(
+        self,
+        video_id: str,
+        capture: str,
+        run_id: str,
+        entity_fingerprint: str,
+        model: str,
+        question: str,
+        config: dict,
+    ) -> int:
+        if not re.fullmatch(r"r_[A-Za-z0-9_-]+", run_id):
+            raise ValueError("Invalid run id")
+        if not all(re.fullmatch(r"[A-Za-z0-9_.-]+", value) for value in (model, question)):
+            raise ValueError("Invalid model or question id")
+        allowed = {"temperature", "max_tokens", "timeout_s", "max_frames", "max_comments"}
+        if not config.keys() <= allowed or any(
+            type(v) not in (int, float, bool, type(None)) for v in config.values()
+        ):
+            raise ValueError("Invalid configuration")
+        config_json = json.dumps(config, sort_keys=True, allow_nan=False)
+        with self.engine.begin() as conn:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+            video = conn.execute(
+                text("SELECT version FROM catalog_videos WHERE id=:video"), {"video": video_id}
+            ).first()
+            if video is None:
+                raise ValueError("Unknown video")
+            params = dict(
+                id=run_id,
+                video=video_id,
+                capture=capture,
+                entity=entity_fingerprint,
+                model=model,
+                question=question,
+                config=config_json,
+                comments=self._comments(conn, video_id),
+                alert=version_in(conn, video_id),
+                base=video.version,
+            )
+            old = conn.execute(
+                text(
+                    "SELECT video_id, capture, entity_fingerprint, model, question, config, "
+                    "base_version FROM catalog_runs WHERE id=:id"
+                ),
+                params,
+            ).first()
+            if old:
+                if tuple(old[:6]) != (
+                    video_id,
+                    capture,
+                    entity_fingerprint,
+                    model,
+                    question,
+                    config_json,
+                ):
+                    raise ValueError("Run id already used")
+                return old.base_version
+            conn.execute(
+                text("""INSERT INTO catalog_runs
+                (id, video_id, capture, entity_fingerprint, model, question, config, comments,
+                 alert_version, base_version, status)
+                VALUES (:id, :video, :capture, :entity, :model, :question, :config, :comments,
+                        :alert, :base, 'running')"""),
+                params,
+            )
+            return video.version
+
+    def finish_run(self, run_id: str, status: str, files: list[str]) -> None:
+        if status not in ("draft", "failed", "partial"):
+            raise ValueError("Invalid run status")
+        with self.engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT video_id, status, files FROM catalog_runs WHERE id=:id"),
+                {"id": run_id},
+            ).first()
+        if row is None:
+            raise ValueError("Unknown run")
+        root = (self.root / "videos" / row.video_id / "runs" / run_id).resolve()
+        refs = {}
+        for file in files:
+            path = (root / file).resolve()
+            if not path.is_relative_to(root) or not path.is_file() or file in refs:
+                raise ValueError("Invalid run file")
+            refs[file] = {"sha256": sha256_file(path), "bytes": path.stat().st_size}
+        if status in ("draft", "partial") and not refs:
+            raise ValueError("Run requires published files")
+        value = json.dumps(refs, sort_keys=True)
+        with self.engine.begin() as conn:
+            result = conn.execute(
+                text(
+                    "UPDATE catalog_runs SET status=:status, files=:files "
+                    "WHERE id=:id AND status='running'"
+                ),
+                {"id": run_id, "status": status, "files": value},
+            )
+            if not result.rowcount:
+                current = conn.execute(
+                    text("SELECT status, files FROM catalog_runs WHERE id=:id"), {"id": run_id}
+                ).first()
+                if current is None or current.status != status or current.files != value:
+                    raise ValueError("Run already finished")
+
+    def apply_run(
+        self, run_id: str, expected_version: int, apply_alert: Callable[..., None]
+    ) -> None:
+        with self.engine.begin() as conn:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+            row = (
+                conn.execute(text("SELECT * FROM catalog_runs WHERE id=:id"), {"id": run_id})
+                .mappings()
+                .first()
+            )
+            if row is None or row["status"] not in ("draft", "partial"):
+                raise ValueError("Run cannot be applied")
+            video = row["video_id"]
+            current = conn.execute(
+                text("SELECT version FROM catalog_videos WHERE id=:id"), {"id": video}
+            ).scalar_one()
+            if (
+                current != expected_version
+                or current != row["base_version"]
+                or self._comments(conn, video) != row["comments"]
+                or version_in(conn, video) != row["alert_version"]
+            ):
+                raise Changed(video)
+            apply_alert(conn, video, row["alert_version"], complete=row["status"] == "draft")
+            conn.execute(
+                text(
+                    "UPDATE catalog_videos SET current_run_id=:run, version=version+1 "
+                    "WHERE id=:video"
+                ),
+                {"run": run_id, "video": video},
+            )
+            conn.execute(
+                text("UPDATE catalog_runs SET status='applied' WHERE id=:id"), {"id": run_id}
+            )
+
+    def discard_run(self, run_id: str) -> None:
+        with self.engine.begin() as conn:
+            result = conn.execute(
+                text(
+                    "UPDATE catalog_runs SET status='discarded' WHERE id=:id "
+                    "AND status IN ('draft', 'partial', 'failed')"
+                ),
+                {"id": run_id},
+            )
+            if not result.rowcount:
+                raise ValueError("Run cannot be discarded")
+
+    def list_captures(self, video_id: str, *, limit: int, offset: int) -> list[dict]:
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ValueError("Invalid pagination")
+        with self.engine.connect() as conn:
+            return [
+                dict(row)
+                for row in conn.execute(
+                    text(
+                        "SELECT * FROM catalog_captures WHERE video_id=:video "
+                        "ORDER BY capture DESC LIMIT :limit OFFSET :offset"
+                    ),
+                    {"video": video_id, "limit": limit, "offset": offset},
+                ).mappings()
+            ]
+
+    def list_runs(self, video_id: str, *, limit: int, offset: int) -> list[dict]:
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ValueError("Invalid pagination")
+        with self.engine.connect() as conn:
+            return [
+                dict(row)
+                for row in conn.execute(
+                    text(
+                        "SELECT * FROM catalog_runs WHERE video_id=:video "
+                        "ORDER BY id LIMIT :limit OFFSET :offset"
+                    ),
+                    {"video": video_id, "limit": limit, "offset": offset},
+                ).mappings()
+            ]
+
+    def get_video(self, video_id: str) -> dict | None:
+        with self.engine.connect() as conn:
+            row = (
+                conn.execute(text("SELECT * FROM catalog_videos WHERE id=:id"), {"id": video_id})
+                .mappings()
+                .first()
+            )
+            return dict(row) if row else None
+
+    def list_videos(self, *, limit: int, offset: int) -> list[dict]:
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ValueError("Invalid pagination")
+        with self.engine.connect() as conn:
+            return [
+                dict(row)
+                for row in conn.execute(
+                    text("SELECT * FROM catalog_videos ORDER BY id LIMIT :limit OFFSET :offset"),
+                    {"limit": limit, "offset": offset},
+                ).mappings()
+            ]
