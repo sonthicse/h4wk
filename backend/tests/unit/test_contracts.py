@@ -8,8 +8,10 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
+from h4wk.alerts.query import AlertPage, AlertSummary
 from h4wk.alerts.service import FindingInput
 from h4wk.analysis.models import EntityHit, Finding, ReviewDecision
+from h4wk.api.alerts import DecisionBody, FindingBody
 from h4wk.collectors.models import Cap, CollectLevel, Normalized
 from h4wk.core.config import REPO_ROOT
 from h4wk.core.config_models import SourcesConfig, WatchlistConfig, load_toml
@@ -33,6 +35,24 @@ def test_alert_finding_contract():
         FindingInput(**sample, unexpected=True)
     with pytest.raises(ValidationError, match="severity"):
         FindingInput(**{**sample, "severity": "unknown"})
+
+
+@pytest.mark.parametrize(
+    ("model", "sample"),
+    [
+        (DecisionBody, {"expected_version": 1, "status": "confirmed", "note": ""}),
+        (FindingBody, {"expected_version": 1, "false_positive": True}),
+        (
+            AlertSummary,
+            {"video_id": "v", "version": 1, "status": "pending", "severity": None, "active": True},
+        ),
+        (AlertPage, {"items": [], "total": 0}),
+    ],
+)
+def test_alert_api_contracts(model, sample):
+    assert model.model_validate(sample)
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        model.model_validate({**sample, "extra": True})
 
 
 SHA = "a" * 64

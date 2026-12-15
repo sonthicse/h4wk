@@ -55,6 +55,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Alerts */
+        get: operations["list_alerts_api_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/{video_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detail */
+        get: operations["detail_api_alerts__video_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/{video_id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide */
+        post: operations["decide_api_alerts__video_id__decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/{video_id}/findings/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Mark */
+        put: operations["mark_api_alerts__video_id__findings__key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/entities": {
         parameters: {
             query?: never;
@@ -764,6 +832,49 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Alert */
+        Alert: {
+            /** Video Id */
+            video_id: string;
+            /** Version */
+            version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "confirmed" | "false_positive" | "needs_evidence";
+            /** Severity */
+            severity: ("low" | "medium" | "high" | "critical") | null;
+            /** Active */
+            active: boolean;
+            /** Findings */
+            findings: components["schemas"]["FindingView"][];
+            /** Decisions */
+            decisions: components["schemas"]["Decision"][];
+        };
+        /** AlertPage */
+        AlertPage: {
+            /** Items */
+            items: components["schemas"]["AlertSummary"][];
+            /** Total */
+            total: number;
+        };
+        /** AlertSummary */
+        AlertSummary: {
+            /** Video Id */
+            video_id: string;
+            /** Version */
+            version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "confirmed" | "false_positive" | "needs_evidence";
+            /** Severity */
+            severity: ("low" | "medium" | "high" | "critical") | null;
+            /** Active */
+            active: boolean;
+        };
         /**
          * Cap
          * @enum {string}
@@ -924,18 +1035,21 @@ export interface components {
             /** Findings */
             findings: number;
         };
-        /** DecisionBody */
-        DecisionBody: {
+        /** Decision */
+        Decision: {
             /**
              * Status
              * @enum {string}
              */
-            status: "confirmed" | "rejected" | "needs_info";
-            /**
-             * Note
-             * @default
-             */
+            status: "confirmed" | "false_positive" | "needs_evidence";
+            /** By */
+            by: string;
+            /** At */
+            at: string;
+            /** Note */
             note: string;
+            /** Severity */
+            severity: ("low" | "medium" | "high" | "critical") | null;
         };
         /** Entity */
         Entity: {
@@ -1121,6 +1235,41 @@ export interface components {
              * @default []
              */
             occurrences: components["schemas"]["Occurrence"][];
+        };
+        /** FindingBody */
+        FindingBody: {
+            /** Expected Version */
+            expected_version: number;
+            /** False Positive */
+            false_positive: boolean;
+        };
+        /** FindingInput */
+        FindingInput: {
+            /** Source Kind */
+            source_kind: string;
+            /** Source Id */
+            source_id: string;
+            /** Location */
+            location: string;
+            /** Content */
+            content: string;
+            /** Entity */
+            entity: string | null;
+            /** Category */
+            category: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "low" | "medium" | "high" | "critical";
+        };
+        /** FindingView */
+        FindingView: {
+            /** Key */
+            key: string;
+            finding: components["schemas"]["FindingInput"];
+            /** False Positive */
+            false_positive: boolean;
         };
         /** Frame */
         Frame: {
@@ -1969,6 +2118,34 @@ export interface components {
             /** Score */
             score?: number | null;
         };
+        /** DecisionBody */
+        h4wk__api__alerts__DecisionBody: {
+            /** Expected Version */
+            expected_version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "confirmed" | "false_positive" | "needs_evidence";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** DecisionBody */
+        h4wk__api__review__DecisionBody: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "confirmed" | "rejected" | "needs_info";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** Trigger */
         h4wk__evidence__models__Trigger: {
             /**
@@ -2055,6 +2232,178 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    list_alerts_api_alerts_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                status?: ("pending" | "confirmed" | "false_positive" | "needs_evidence") | null;
+                severity?: ("low" | "medium" | "high" | "critical") | null;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    detail_api_alerts__video_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alert"];
+                };
+            };
+            /** @description Alert not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_api_alerts__video_id__decisions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["h4wk__api__alerts__DecisionBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alert"];
+                };
+            };
+            /** @description Alert not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Alert changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_api_alerts__video_id__findings__key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindingBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alert"];
+                };
+            };
+            /** @description Finding not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Alert changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -2504,7 +2853,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DecisionBody"];
+                "application/json": components["schemas"]["h4wk__api__review__DecisionBody"];
             };
         };
         responses: {

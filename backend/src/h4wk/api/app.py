@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse, Response
 
 from h4wk.api import auth as auth_api
 from h4wk.api import (
+    alerts,
     captures,
     dashboard,
     entities,
@@ -37,6 +38,7 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="h4wk", lifespan=_lifespan)
 app.include_router(auth_api.router)
+app.include_router(alerts.router)
 app.include_router(entities.router)
 app.include_router(jobs.router)
 app.include_router(review.router)
