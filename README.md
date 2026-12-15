@@ -1,72 +1,43 @@
 # h4wk
 
-Bản demo SOCMINT cho YouTube.
+Công cụ SOCMINT cho YouTube. Người phân tích thu video, theo dõi kênh và đối chiếu nghi vấn với lời nói, hình ảnh, bình luận và bản thu gốc.
 
-## Yêu cầu
+## Chạy bản hiện tại
 
-- WSL2 (Ubuntu hoặc Kali) trên Linux x86_64, **bắt buộc có GPU NVIDIA** với driver hỗ trợ CUDA 12.6. Không chạy trên CPU.
-- [uv](https://docs.astral.sh/uv/)
-- Node 20.19+ hoặc 22.12+ (khuyên dùng bản trong `web/.nvmrc`) và npm.
-- `ffmpeg` và `ffprobe`.
-- [Deno](https://deno.land). Cài bằng `curl -fsSL https://deno.land/install.sh | sh` rồi thêm `~/.deno/bin` vào PATH.
+Dùng Linux x86_64 hoặc WSL2, Bash ≥ 4.3, GNU Make, [uv](https://docs.astral.sh/uv/), Node.js 20.19+ hoặc 22.12+ kèm npm, Deno, FFmpeg và ffprobe. Backend dùng Python 3.12. Để xử lý video cần GPU NVIDIA với driver hỗ trợ CUDA 12.6. Chuẩn bị dung lượng cho PyTorch, thư viện CUDA và model tải ở lần dùng đầu.
 
-## Cài đặt
+1. Ở gốc repo, chạy `make setup` một lần. Lệnh cài dependency theo hai tệp khóa và tạo `.env` nếu chưa có. Chạy lại khi dependency đổi.
+2. Mở `.env`, đặt `USERNAME` và `PASSWORD`. Không để trống. Khóa tùy nguồn hiện có: `YOUTUBE_API_KEY`, `SUPADATA_API_KEY`, `TYPESAFE_API_KEY`. Khóa nhập ở Settings được ưu tiên hơn `.env`.
+3. Chạy **`make`**, mở [localhost:3000](http://localhost:3000) và đăng nhập. Nhấn `Ctrl+C` để dừng.
 
-```bash
-git clone https://github.com/sonthicse/h4wk.git
-cd h4wk
+`make` chạy ở terminal hiện tại, không chạy ngầm. Vite chuyển `/api` tới FastAPI trên `127.0.0.1:8000`; API tự mở hai worker. Web tự cập nhật khi sửa mã. Sau khi đổi backend hoặc `.env`, dừng và chạy lại `make`. Đây là cách chạy cục bộ, không phải máy chủ triển khai công khai.
 
-# Backend
-cd backend
-uv sync                 # tạo .venv và cài toàn bộ dependency (kể cả torch, thư viện CUDA)
-cd ..
+Nếu không vào được: đọc lỗi trong terminal, kiểm tra hai cổng còn trống và thử [API health](http://127.0.0.1:8000/api/health). Health không kiểm tra GPU hay khóa nhà cung cấp. Mỗi worktree có `.env`, `config/` và `data/` riêng. Không đưa chúng vào Git.
 
-# Frontend
-cd web
-npm install
-cd ..
-```
+## Thiết kế v2
 
-Mọi cấu hình người dùng nằm trong `config/`: `sources.toml` (nguồn thu), `entities.toml` (đối tượng cần bảo vệ), `watchlist.toml` (kênh theo dõi). Secret nằm trong `.env` hoặc nhập ở Settings.
+Hai tài liệu sau quy định **đích triển khai**, không phải danh sách tính năng đã chạy được:
 
-## Chạy
+- [Nghiệp vụ và giao diện](docs/product.md): Monitor, đồng bộ, bằng chứng, Alert và rà soát.
+- [Kiến trúc và kiểm thử](docs/architecture.md): trách nhiệm module, lưu trữ, nguồn thu, AI, GPU và tiêu chí nghiệm thu.
 
-Script `run.sh` ở gốc repo bật API (:8000, tự bật worker mặc định và worker GPU làm tiến trình con) và giao diện (:3000, `/api` được proxy sang :8000), chạy ngầm và ghi log vào `data/run.log`:
+Bản hiện tại vẫn dùng Jev, các mức thu cũ và hai luồng review. Chưa có OneJev, Apify, TranscriptAPI hay quy tắc Alert v2. Không dùng cấu hình v2 để chạy bản hiện tại.
 
-```bash
-./run.sh                  # = ./run.sh start: chạy ngầm, chế độ dev (sửa code web tự cập nhật)
-./run.sh start --prod     # build giao diện rồi phục vụ bản đã nén, tải nhanh hơn nhiều khi truy cập từ xa
-./run.sh logs             # xem log (Ctrl+C chỉ thoát xem log)
-./run.sh status
-./run.sh stop
-./run.sh restart [--prod]
-./run.sh fg [--prod]      # chạy ở terminal hiện tại, Ctrl+C để tắt
-```
+## Chạy nhóm phát triển v2
 
-Ở chế độ `--prod`, sửa code trong `web/` thì phải `./run.sh restart --prod` để build lại. Dừng bằng `./run.sh stop` hoặc Ctrl+C (với `fg`), đừng dùng Ctrl+Z: tiến trình bị treo vẫn giữ cổng 8000 và 3000.
+Từ terminal mới ở repo chính, sau khi các file harness và đặc tả đã nằm trên `main`, chạy **`make team`**. Cần CLI `claude` đã đăng nhập và hỗ trợ Agent Teams, Git, Python 3 và Make. Không cần tmux. Đây là lệnh **triển khai**, không phải chỉ lập kế hoạch: cho phép nhóm commit cục bộ và lead merge fast-forward sau review, không cho phép push. CLI vẫn có thể hỏi quyền. Dùng `claude --agent dev-lead` nếu chỉ muốn thảo luận.
 
-Tắt API là hai worker dừng theo, kể cả job GPU đang chạy; job dở được chạy lại ở lần bật sau. Log của worker in chung với log API. API chạy với `--reload`, nên mỗi lần sửa code backend thì worker cũng khởi động lại.
+Lead đọc hai đặc tả, tạo task có phụ thuộc và giao cho các vai trò `dev-*` cần thiết. Mỗi task sửa code dùng worktree `.claude/worktrees/dev/<ID>`. Khi phiên cũ đã dừng, chạy lại `make team` để đối chiếu Git với `.claude/worktrees/progress.md` và dựng lại nhóm; không mở hai lead cùng lúc. Nếu CLI thiếu công cụ team, lead phải dừng và báo lỗi.
 
-Các bước chạy thử 3 màn demo nằm ở [docs/demo-checklist.md](docs/demo-checklist.md).
+`make team` dùng `acceptEdits`. Hook kiểm tra đường dẫn cho Edit, Write và NotebookEdit, không cô lập Bash hay thay thế kiểm tra diff. Xem `/agents`, `/skills` và `/hooks` trong phiên mới để kiểm tra cấu hình.
 
-Mở http://localhost:3000 và đăng nhập bằng `USERNAME`, `PASSWORD` trong `.env`.
+## Kiểm tra thay đổi
 
-Worker GPU dùng model STT Whisper `large-v3`. Phân tích bằng Jev cần `TYPESAFE_API_KEY` trong `.env` hoặc nhập ở Settings → Jev; thiếu key thì chỉ chạy tầng tĩnh.
-
-## Kiểm tra trước khi commit
+Từ gốc repo:
 
 ```bash
-cd backend && uv run pytest && uv run ruff check . && uv run ruff format --check .
-cd web && npm run build && npm run lint
+(cd backend && uv run pytest && uv run ruff check . && uv run ruff format --check .)
+(cd web && npm run build && npm run lint)
 ```
 
-Test gọi mạng thật (yt-dlp tải một video khoảng 20 MB) chạy riêng: `cd backend && uv run pytest -m live`. Test chạy model thật trên GPU: `uv run pytest -m gpu`.
-
-
-## Không commit
-
-- `config/*.toml`: cấu hình thật của từng máy. Chỉ commit bản mẫu `*.toml.example`.
-- `data/`: dữ liệu thu thập và bằng chứng.
-- `.env` và mọi API key.
-
-Các đường dẫn trên đã có trong `.gitignore`.
+Bộ test mặc định loại `live` và `gpu`. Chạy riêng trong `backend/` bằng `uv run pytest -m gpu` hoặc `uv run pytest -m live`. Nhóm `live` gọi dịch vụ thật, có thể tải dữ liệu và tiêu hao quota.

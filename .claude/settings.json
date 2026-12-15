@@ -2,14 +2,14 @@
   "env": {
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
   },
-  "teammateMode": "auto",
+  "teammateMode": "in-process",
   "modelSettings": {
     "claude-sonnet-5-5": {
       "effortLevel": "low"
     }
   },
   "permissions": {
-    "defaultMode": "bypassPermissions",
+    "defaultMode": "default",
     "allow": [
       "Bash(uv run pytest)",
       "Bash(uv run pytest *)",
@@ -31,7 +31,6 @@
       "Bash(git -C * log *)",
       "Bash(git -C * merge-base *)",
       "Bash(git merge-base *)",
-      "Bash(git -C /home/kali/h4wk worktree add *)",
       "Bash(git worktree add *)",
       "Bash(git worktree list)",
       "Bash(git add *)",
@@ -63,6 +62,16 @@
   },
   "hooks": {
     "PreToolUse": [
+      {
+        "matcher": "^(Edit|Write|NotebookEdit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -n \"$H4WK_TEAM_ROOT\" ]; then python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/team-write.py\"; fi",
+            "timeout": 5
+          }
+        ]
+      },
       {
         "matcher": "Bash|Grep",
         "hooks": [
