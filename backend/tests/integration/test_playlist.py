@@ -151,7 +151,7 @@ def test_apify_playlist_without_header_recovers(client, dotenv, monkeypatch, amb
         assert sum(r.method == "POST" for r in requests) == 2
 
 
-@pytest.mark.parametrize("fail_step", ["create", "start"])
+@pytest.mark.parametrize("fail_step", ["create", "start", "after_enqueue"])
 @pytest.mark.parametrize("explicit", [False, True])
 def test_playlist_retries_job_dispatch_without_duplicates(
     client, dotenv, monkeypatch, fail_step, explicit
@@ -207,6 +207,9 @@ def test_playlist_retries_job_dispatch_without_duplicates(
                 failure[0] = False
                 raise RuntimeError("start failed")
         starts.append(job_id)
+        if fail_step == "after_enqueue" and job.video_id == IDS[1] and failure[0]:
+            failure[0] = False
+            raise RuntimeError("enqueue outcome unknown")
 
     monkeypatch.setattr(pipeline, "create_job", create_job)
     monkeypatch.setattr(pipeline, "start", start)
@@ -217,17 +220,56 @@ def test_playlist_retries_job_dispatch_without_duplicates(
     assert response.status_code == 202
     jobs = response.json()
     assert [j["video_id"] for j in jobs] == IDS[:2]
-    assert len(posts) == 1 and len(starts) == len(set(starts)) == 2
+    assert len(posts) == 1 and len(set(starts)) == 2
+    assert len(starts) == (3 if fail_step == "after_enqueue" else 2)
+    if fail_step == "after_enqueue":
+        assert starts[1] == starts[2]
     with Session(get_engine()) as session:
         assert len(session.exec(select(JobRow)).all()) == 2
     if explicit:
         replay = client.post("/api/collect", json={"url": PLAYLIST}, headers=headers)
         assert [j["id"] for j in replay.json()] == [j["id"] for j in jobs]
-        assert len(posts) == 1 and len(starts) == 2
+        assert len(posts) == 1 and len(starts) == (3 if fail_step == "after_enqueue" else 2)
     else:
         again = client.post("/api/collect", json={"url": PLAYLIST})
         assert again.status_code == 202 and len(posts) == 2
         assert not ({j["id"] for j in jobs} & {j["id"] for j in again.json()})
+
+
+def test_concurrent_dispatch_uses_one_job(data_dir, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    job = pipeline.create_job(
+        "https://youtu.be/aaaaaaaaaaa", IDS[0], "text", False, "user:test", collection_id="test"
+    )
+    entered = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def start(job_id):
+        calls.append(job_id)
+        entered.set()
+        assert release.wait(5)
+        from sqlmodel import Session
+
+        from h4wk.core.db import get_engine
+
+        with Session(get_engine()) as session:
+            row = session.get(pipeline.PlaylistJob, ("test", IDS[0]))
+            assert not row.dispatched
+            row.dispatched = False
+            session.add(row)
+            session.commit()
+
+    monkeypatch.setattr(pipeline, "start", start)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(pipeline.dispatch_playlist_job, "test", IDS[0], job.id)
+        assert entered.wait(5)
+        second = executor.submit(pipeline.dispatch_playlist_job, "test", IDS[0], job.id)
+        release.set()
+        assert sorted([first.result(), second.result()]) == [False, True]
+    assert calls == [job.id]
 
 
 def test_playlist_makes_one_job_per_video(client: TestClient, source, data_dir: Path) -> None:
