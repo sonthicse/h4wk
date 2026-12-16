@@ -7,8 +7,8 @@ from h4wk.analysis.models import AnalysisResult
 from h4wk.analysis.run_images import prepare_run_images
 from h4wk.analysis.runner import analyze_v2
 from h4wk.collectors.models import Normalized
-from h4wk.core.entities import load_snapshot
 from h4wk.evidence.catalog import RunCatalog
+from h4wk.evidence.models import FileEntry
 from h4wk.evidence.verify import FileStatus, verify
 from h4wk.evidence.writer import sha256_file
 from h4wk.media.run import RunEvidence
@@ -47,13 +47,14 @@ def _read_verified_run(
             <= entries.keys()
         ):
             raise ValueError("Invalid media files")
-        for name, item in entries.items():
+        for name, value in entries.items():
             path = (run_dir / name).resolve()
+            item = FileEntry.model_validate(value)
             if (
                 not path.is_relative_to(run_dir)
                 or not path.is_file()
-                or path.stat().st_size != item["bytes"]
-                or sha256_file(path) != item["sha256"]
+                or path.stat().st_size != item.bytes
+                or sha256_file(path) != item.sha256
             ):
                 raise ValueError("Invalid media files")
         evidence = RunEvidence.model_validate_json((run_dir / "evidence.json").read_bytes())
@@ -83,9 +84,6 @@ def analyze_run(
 ) -> AnalysisResult:
     """Dựng AnalysisResult từ snapshot của run; không gọi lại nguồn thu."""
     evidence, timeline = _read_verified_run(run_dir, capture_dir, catalog)
-    snapshot = load_snapshot(entity_fingerprint)
-    if not isinstance(snapshot, list):
-        raise ValueError("Invalid entity snapshot")
     entities, images, matches = prepare_run_images(
         evidence, capture_dir, run_dir, entity_fingerprint, embedder=embedder
     )
