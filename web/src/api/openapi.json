@@ -1772,6 +1772,157 @@
         }
       }
     },
+    "/api/video-catalog": {
+      "get": {
+        "tags": [
+          "video-catalog"
+        ],
+        "summary": "List Catalog Videos",
+        "operationId": "list_catalog_videos_api_video_catalog_get",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/video-catalog/{video_id}": {
+      "get": {
+        "tags": [
+          "video-catalog"
+        ],
+        "summary": "Get Catalog Video",
+        "operationId": "get_catalog_video_api_video_catalog__video_id__get",
+        "parameters": [
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          },
+          {
+            "name": "capture_offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "default": 0,
+              "title": "Capture Offset"
+            }
+          },
+          {
+            "name": "run_offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "default": 0,
+              "title": "Run Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/videos/{video_id}/captures/{capture}": {
       "get": {
         "tags": [
@@ -3172,6 +3323,169 @@
           "has_timeline"
         ],
         "title": "CaptureSummary"
+      },
+      "CatalogCapture": {
+        "properties": {
+          "capture": {
+            "type": "string",
+            "pattern": "^\\d{8}T\\d{6}$",
+            "title": "Capture"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "capture"
+        ],
+        "title": "CatalogCapture"
+      },
+      "CatalogDetail": {
+        "properties": {
+          "video": {
+            "$ref": "#/components/schemas/CatalogVideo"
+          },
+          "captures": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogCapture"
+            },
+            "type": "array",
+            "title": "Captures"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogRun"
+            },
+            "type": "array",
+            "title": "Runs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "video",
+          "captures",
+          "runs"
+        ],
+        "title": "CatalogDetail"
+      },
+      "CatalogPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogVideo"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "CatalogPage"
+      },
+      "CatalogRun": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "capture": {
+            "type": "string",
+            "pattern": "^\\d{8}T\\d{6}$",
+            "title": "Capture"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "base_version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Base Version"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "capture",
+          "status",
+          "base_version",
+          "model",
+          "question"
+        ],
+        "title": "CatalogRun"
+      },
+      "CatalogVideo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "channel_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Id"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "current_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Run Id"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "channel_id",
+          "published_at",
+          "current_run_id",
+          "version"
+        ],
+        "title": "CatalogVideo"
       },
       "Category": {
         "type": "string",

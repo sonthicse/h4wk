@@ -3,19 +3,98 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ValidationError
 
 from h4wk.collectors.models import Cap, Channel, Comment, Normalized, Transcript, Video
 from h4wk.core.config import data_dir
-from h4wk.core.types import VnDatetime
+from h4wk.core.db import get_engine
+from h4wk.core.types import CaptureTs, Contract, NonNegInt, VnDatetime
+from h4wk.evidence.catalog import RunCatalog
 from h4wk.evidence.models import Manifest
 from h4wk.evidence.writer import list_captures
 from h4wk.jobs.pipeline import latest_findings
 from h4wk.media.timeline import Timeline
 
 router = APIRouter(prefix="/api/videos", tags=["videos"])
+catalog_router = APIRouter(prefix="/api/video-catalog", tags=["video-catalog"])
+
+
+class CatalogVideo(Contract):
+    id: str
+    title: str
+    channel_id: str | None
+    published_at: VnDatetime | None
+    current_run_id: str | None
+    version: NonNegInt
+
+
+class CatalogCapture(Contract):
+    capture: CaptureTs
+
+
+class CatalogRun(Contract):
+    id: str
+    capture: CaptureTs
+    status: str
+    base_version: NonNegInt
+    model: str
+    question: str
+
+
+class CatalogPage(Contract):
+    items: list[CatalogVideo]
+
+
+class CatalogDetail(Contract):
+    video: CatalogVideo
+    captures: list[CatalogCapture]
+    runs: list[CatalogRun]
+
+
+def _project(model: type[Contract], row: dict) -> Contract:
+    return model.model_validate({key: row[key] for key in model.model_fields})
+
+
+@catalog_router.get("")
+def list_catalog_videos(
+    offset: int = Query(0, ge=0, le=2**63 - 1),
+    limit: int = Query(50, ge=1, le=100),
+    channel_id: str | None = None,
+) -> CatalogPage:
+    catalog = RunCatalog(get_engine(), data_dir())
+    return CatalogPage(
+        items=[
+            _project(CatalogVideo, row)
+            for row in catalog.list_videos(offset=offset, limit=limit, channel_id=channel_id)
+        ]
+    )
+
+
+@catalog_router.get("/{video_id}")
+def get_catalog_video(
+    video_id: str,
+    capture_offset: int = Query(0, ge=0, le=2**63 - 1),
+    run_offset: int = Query(0, ge=0, le=2**63 - 1),
+    limit: int = Query(50, ge=1, le=100),
+) -> CatalogDetail:
+    catalog = RunCatalog(get_engine(), data_dir())
+    video = catalog.get_video(video_id)
+    if video is None:
+        raise _not_found()
+    return CatalogDetail(
+        video=_project(CatalogVideo, video),
+        captures=[
+            _project(CatalogCapture, row)
+            for row in catalog.list_captures(video_id, limit=limit, offset=capture_offset)
+        ],
+        runs=[
+            _project(CatalogRun, row)
+            for row in catalog.list_runs(video_id, limit=limit, offset=run_offset)
+        ],
+    )
+
 
 _VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _FRAME = re.compile(r"^[0-9]{6,}\.jpg$")

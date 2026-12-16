@@ -533,6 +533,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/video-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Catalog Videos */
+        get: operations["list_catalog_videos_api_video_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/video-catalog/{video_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Catalog Video */
+        get: operations["get_catalog_video_api_video_catalog__video_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/videos/{video_id}/captures/{capture}": {
         parameters: {
             query?: never;
@@ -1009,6 +1043,54 @@ export interface components {
             has_media: boolean;
             /** Has Timeline */
             has_timeline: boolean;
+        };
+        /** CatalogCapture */
+        CatalogCapture: {
+            /** Capture */
+            capture: string;
+        };
+        /** CatalogDetail */
+        CatalogDetail: {
+            video: components["schemas"]["CatalogVideo"];
+            /** Captures */
+            captures: components["schemas"]["CatalogCapture"][];
+            /** Runs */
+            runs: components["schemas"]["CatalogRun"][];
+        };
+        /** CatalogPage */
+        CatalogPage: {
+            /** Items */
+            items: components["schemas"]["CatalogVideo"][];
+        };
+        /** CatalogRun */
+        CatalogRun: {
+            /** Id */
+            id: string;
+            /** Capture */
+            capture: string;
+            /** Status */
+            status: string;
+            /** Base Version */
+            base_version: number;
+            /** Model */
+            model: string;
+            /** Question */
+            question: string;
+        };
+        /** CatalogVideo */
+        CatalogVideo: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Channel Id */
+            channel_id: string | null;
+            /** Published At */
+            published_at: string | null;
+            /** Current Run Id */
+            current_run_id: string | null;
+            /** Version */
+            version: number;
         };
         /**
          * Category
@@ -3369,6 +3451,74 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_catalog_videos_api_video_catalog_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+                channel_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_catalog_video_api_video_catalog__video_id__get: {
+        parameters: {
+            query?: {
+                capture_offset?: number;
+                run_offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogDetail"];
+                };
             };
             /** @description Validation Error */
             422: {

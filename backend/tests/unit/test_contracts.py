@@ -20,6 +20,7 @@ from h4wk.analysis.models import (
 )
 from h4wk.api.alerts import DecisionBody, FindingBody
 from h4wk.api.jobs import JobPage
+from h4wk.api.videos import CatalogCapture, CatalogDetail, CatalogPage, CatalogRun, CatalogVideo
 from h4wk.collectors.models import Cap, CollectLevel, Normalized
 from h4wk.core.ai_settings import DEFAULT, AISettings
 from h4wk.core.config import REPO_ROOT
@@ -28,6 +29,37 @@ from h4wk.core.entities import EntitiesConfig, Entity
 from h4wk.evidence.models import Manifest
 from h4wk.media.run import RunEvidence
 from h4wk.media.timeline import Timeline
+
+
+def test_video_catalog_contract():
+    video = {
+        "id": "v",
+        "title": "Title",
+        "channel_id": None,
+        "published_at": None,
+        "current_run_id": None,
+        "version": 0,
+    }
+    capture = {"capture": "20261118T160000"}
+    run = {
+        "id": "r",
+        "capture": capture["capture"],
+        "status": "draft",
+        "base_version": 0,
+        "model": "m",
+        "question": "q",
+    }
+    samples = [
+        (CatalogVideo, video),
+        (CatalogCapture, capture),
+        (CatalogRun, run),
+        (CatalogPage, {"items": [video]}),
+        (CatalogDetail, {"video": video, "captures": [capture], "runs": [run]}),
+    ]
+    for model, sample in samples:
+        assert model.model_validate(sample)
+        with pytest.raises(ValidationError, match="extra_forbidden"):
+            model.model_validate({**sample, "path": "secret"})
 
 
 def test_alert_dashboard_contract():
