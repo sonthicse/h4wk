@@ -26,6 +26,7 @@ class RunCatalog:
         ensure_schema(engine)
         MonitorComments(engine)
         with engine.begin() as conn:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
             for sql in (
                 """CREATE TABLE IF NOT EXISTS catalog_videos (
                     id TEXT PRIMARY KEY, title TEXT NOT NULL, current_run_id TEXT,
@@ -44,6 +45,14 @@ class RunCatalog:
                 "CREATE INDEX IF NOT EXISTS catalog_runs_video ON catalog_runs(video_id, id)",
             ):
                 conn.execute(text(sql))
+            columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(catalog_videos)")}
+            for column in ("channel_id", "published_at"):
+                if column not in columns:
+                    conn.exec_driver_sql(f"ALTER TABLE catalog_videos ADD COLUMN {column} TEXT")
+            conn.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS catalog_videos_channel_published "
+                "ON catalog_videos(channel_id, published_at)"
+            )
 
     def register_capture(self, path: Path) -> None:
         path = path.resolve()
@@ -62,6 +71,8 @@ class RunCatalog:
         params = {
             "video": data.video.id,
             "title": data.video.title,
+            "channel": data.video.channel_id or None,
+            "published": data.video.published_at.isoformat() if data.video.published_at else None,
             "capture": path.name,
             "path": str(path.relative_to(self.root)),
             "hash": sha256_file(path / "manifest.json"),
@@ -86,6 +97,20 @@ class RunCatalog:
                 existing.path != params["path"] or existing.manifest_hash != params["hash"]
             ):
                 raise ValueError("Capture already registered with different contents")
+            latest = conn.execute(
+                text("SELECT MAX(capture) FROM catalog_captures WHERE video_id=:video"), params
+            ).scalar_one()
+            params["newest"] = existing is None and (latest is None or params["capture"] > latest)
+            conn.execute(
+                text(
+                    "UPDATE catalog_videos SET "
+                    "channel_id=CASE WHEN :newest THEN COALESCE(:channel, channel_id) "
+                    "ELSE COALESCE(channel_id, :channel) END, "
+                    "published_at=CASE WHEN :newest THEN COALESCE(:published, published_at) "
+                    "ELSE COALESCE(published_at, :published) END WHERE id=:video"
+                ),
+                params,
+            )
             conn.execute(
                 text(
                     "INSERT INTO catalog_captures VALUES (:video, :capture, :path, :hash) "
@@ -327,14 +352,18 @@ class RunCatalog:
             )
             return dict(row) if row else None
 
-    def list_videos(self, *, limit: int, offset: int) -> list[dict]:
+    def list_videos(self, *, limit: int, offset: int, channel_id: str | None = None) -> list[dict]:
         if not 1 <= limit <= 100 or offset < 0:
             raise ValueError("Invalid pagination")
         with self.engine.connect() as conn:
             return [
                 dict(row)
                 for row in conn.execute(
-                    text("SELECT * FROM catalog_videos ORDER BY id LIMIT :limit OFFSET :offset"),
-                    {"limit": limit, "offset": offset},
+                    text(
+                        "SELECT * FROM catalog_videos "
+                        + ("WHERE channel_id=:channel " if channel_id is not None else "")
+                        + "ORDER BY id LIMIT :limit OFFSET :offset"
+                    ),
+                    {"channel": channel_id, "limit": limit, "offset": offset},
                 ).mappings()
             ]

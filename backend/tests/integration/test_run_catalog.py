@@ -41,6 +41,100 @@ def catalog(tmp_path):
     return store, comments, now
 
 
+def make_capture(root, video, now):
+    writer = CaptureWriter(
+        root / "videos" / video.id / "captures",
+        source_url="https://example.org",
+        collector="system:test",
+        trigger=Trigger(type="manual"),
+        level="full",
+        now=now,
+    )
+    return writer.finalize(Normalized(schema="h4wk.normalized/1", video=video), [])
+
+
+def test_channel_metadata_pagination_and_capture_order(catalog):
+    store, _, now = catalog
+    old = store.root / "videos/v1/captures/20250101T000000"
+    newer = make_capture(
+        store.root,
+        Video(id="v1", channel_id="new", title="new", published_at="2024-12-01T00:00:00Z"),
+        now + timedelta(days=1),
+    )
+    store.register_capture(newer)
+    store.register_capture(old)
+    store.register_capture(newer)
+    video = store.get_video("v1")
+    assert (video["channel_id"], video["published_at"]) == ("new", "2024-12-01T07:00:00+07:00")
+    missing = make_capture(store.root, Video(id="v2", channel_id="new", title="manual"), now)
+    other = make_capture(store.root, Video(id="v3", channel_id="other", title="other"), now)
+    store.register_capture(missing)
+    store.register_capture(other)
+    store.register_capture(
+        make_capture(
+            store.root, Video(id="v1", channel_id="new", title="x"), now + timedelta(days=2)
+        )
+    )
+    assert store.get_video("v1")["published_at"] == "2024-12-01T07:00:00+07:00"
+    assert store.get_video("v2")["published_at"] is None
+    assert [v["id"] for v in store.list_videos(channel_id="new", limit=1, offset=0)] == ["v1"]
+    assert [v["id"] for v in store.list_videos(channel_id="new", limit=1, offset=1)] == ["v2"]
+    assert [v["id"] for v in store.list_videos(channel_id="other", limit=10, offset=0)] == ["v3"]
+    assert len(store.list_videos(limit=10, offset=0)) == 3
+    with pytest.raises(ValueError, match="pagination"):
+        store.list_videos(channel_id="new", limit=0, offset=0)
+
+
+def test_concurrent_capture_registration_and_retry(catalog):
+    store, _, now = catalog
+    captures = [
+        make_capture(
+            store.root,
+            Video(id="v1", channel_id=channel, title=channel),
+            now + timedelta(days=day),
+        )
+        for day, channel in [(1, "old"), (2, "new")]
+    ]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(store.register_capture, captures * 2))
+    assert store.get_video("v1")["channel_id"] == "new"
+    with store.engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM catalog_captures")).scalar_one() == 3
+
+
+def test_old_database_migration_and_backfill(tmp_path):
+    engine = get_engine(tmp_path)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE TABLE catalog_videos (id TEXT PRIMARY KEY, title TEXT NOT NULL, "
+                "current_run_id TEXT, version INTEGER NOT NULL DEFAULT 0)"
+            )
+        )
+        conn.execute(text("INSERT INTO catalog_videos VALUES ('v1', 'existing', 'r_old', 4)"))
+    store = RunCatalog(engine, tmp_path)
+    assert store.get_video("v1")["channel_id"] is None
+    capture = make_capture(
+        tmp_path,
+        Video(id="v1", channel_id="c", title="new", published_at="2024-01-01T00:00:00+07:00"),
+        datetime(2025, 1, 1, tzinfo=VN_TZ),
+    )
+    store.register_capture(capture)
+    video = store.get_video("v1")
+    assert (
+        video["channel_id"],
+        video["published_at"],
+        video["title"],
+        video["current_run_id"],
+        video["version"],
+    ) == ("c", "2024-01-01T00:00:00+07:00", "existing", "r_old", 4)
+    RunCatalog(engine, tmp_path)
+    with engine.connect() as conn:
+        assert "catalog_videos_channel_published" in [
+            row[1] for row in conn.exec_driver_sql("PRAGMA index_list(catalog_videos)")
+        ]
+
+
 def start(store, run_id):
     return store.start_run(
         "v1", "20250101T000000", run_id, "snapshot", "model", "question", {"temperature": 0}
