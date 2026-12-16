@@ -17,7 +17,7 @@ setup:
 
 .PHONY: team check check-backend check-web
 team:
-	@CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 claude --agent dev-lead --model cx/gpt-6.3-astra --effort medium --permission-mode acceptEdits \
+	@CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 claude --agent dev-lead --model cx/gpt-6.2-sol --effort high --permission-mode auto \
 	'Triển khai hoặc tiếp tục h4wk v2 theo docs/product.md và docs/architecture.md tại thư mục khởi chạy. Dùng Claude Code Agent Teams, lập task có phụ thuộc, làm song song các phần độc lập, kiểm thử và review. Cho phép commit cục bộ các task được giao, tích hợp theo CLAUDE.md. Không push, không xóa dữ liệu thật, không gọi dịch vụ trả phí để thử.'
 
 check: check-backend check-web
