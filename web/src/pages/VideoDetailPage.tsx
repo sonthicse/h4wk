@@ -7,6 +7,7 @@ import { listQueue, type QueueItem } from '@/api/review'
 import {
   getTimeline,
   getVideo,
+  getVideoCatalog,
   listComments,
   listTranscripts,
   mediaUrl,
@@ -16,6 +17,7 @@ import {
 } from '@/api/videos'
 import ReanalyzeButton from '@/components/ReanalyzeButton'
 import CapturesTab from '@/components/video/CapturesTab'
+import VideoHistory from '@/components/video/VideoHistory'
 import CommentsTab from '@/components/video/CommentsTab'
 import FindingTimeline from '@/components/video/FindingTimeline'
 import KeyframeStrip from '@/components/video/KeyframeStrip'
@@ -84,10 +86,20 @@ function VideoView({
   const { controls: player, videoProps, failed } = usePlayer(durationHint, Math.max(startAt ?? 0, 0), hasTarget)
 
   const ownHref = `/videos/${video.id}`
-  const findingHref = (id: string) => `${ownHref}?finding=${id}`
+  const findingHref = (id: string) => {
+    const next = new URLSearchParams(window.location.search)
+    next.set('finding', id)
+    next.delete('t')
+    return `${ownHref}?${next}`
+  }
 
   const openFinding = (f: VideoFinding, at?: number) =>
-    setSearchParams(at === undefined ? { finding: f.id } : { finding: f.id, t: String(Math.max(0, at - LEAD_S)) })
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous)
+      next.set('finding', f.id)
+      if (at === undefined) next.delete('t'); else next.set('t', String(Math.max(0, at - LEAD_S)))
+      return next
+    })
 
   const openEvidence = (it: QueueItem) => {
     const vf = toVideoFinding(it)
@@ -171,6 +183,7 @@ function VideoView({
               <CapturesTab captures={[...captures].reverse()} videoId={video.id} />
             </TabsContent>
           </Tabs>
+          <VideoHistory videoId={video.id} />
         </div>
         <div className="space-y-4 lg:sticky lg:top-4">
           <div className="h-96 lg:h-[calc(100vh-14rem)] lg:min-h-80">
@@ -193,14 +206,17 @@ export default function VideoDetailPage() {
   const { videoId = '' } = useParams()
   const [params] = useSearchParams()
   const video = useQuery({ queryKey: ['video', videoId], queryFn: () => getVideo(videoId) })
+  const catalog = useQuery({ queryKey: ['video-catalog', videoId, 0, 0], queryFn: () => getVideoCatalog(videoId, 0, 0) })
   const queue = useQuery({
     queryKey: ['queue', 'video', videoId],
     queryFn: () => listQueue({ video: videoId, latestOnly: false }),
     enabled: video.data != null,
   })
 
-  if (video.isPending) return <Skeleton className="h-96 w-full" />
-  if (video.error) return <p className="text-sm text-destructive">Could not load this video.</p>
+  if (video.isPending && !catalog.data) return <Skeleton className="h-96 w-full" />
+  if (!video.data && catalog.isPending) return <Skeleton className="h-96 w-full" />
+  if (!video.data && catalog.data) return <div className="space-y-4"><h1 className="text-2xl font-semibold">{catalog.data.video.title}</h1><p className="text-sm text-muted-foreground">{catalog.data.video.channel_id ?? videoId}</p>{video.isError && <p role="alert" className="text-sm text-destructive">Could not load video evidence.</p>}<VideoHistory videoId={videoId} /></div>
+  if (!video.data && (video.isError || catalog.isError)) return <p role="alert" className="text-sm text-destructive">Could not load this video.</p>
   if (!video.data) {
     return (
       <div className="space-y-2">
@@ -213,7 +229,7 @@ export default function VideoDetailPage() {
     )
   }
   if (queue.isPending) return <Skeleton className="h-96 w-full" />
-  if (queue.error) return <p className="text-sm text-destructive">Could not load findings for this video.</p>
+  if (!queue.data) return <p className="text-sm text-destructive">Could not load findings for this video.</p>
 
   const all = queue.data.map(toVideoFinding)
   const active = all.find((f) => f.id === params.get('finding')) ?? null
