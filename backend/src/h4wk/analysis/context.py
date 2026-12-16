@@ -24,6 +24,8 @@ def groups(items, timeline):
                 segments[index].append(item)
         else:
             other.append(item)
+    for segment in segments:
+        segment.sort(key=lambda item: (item["start"], item["kind"], item["id"]))
     # ponytail: Tám căn cứ mỗi lô; điều chỉnh khi có benchmark ngữ cảnh thực.
     for index, segment in enumerate(segments):
         for i in range(0, len(segment), 6):

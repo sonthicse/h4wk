@@ -59,7 +59,7 @@ def answer(questions, positives=()):
 def test_negative_and_failure(monkeypatch):
     run, data, timeline = inputs()
     monkeypatch.setattr(runner.providers, "ask", lambda p, s, q, **kw: answer(q))
-    result = runner.analyze_v2(run, data, timeline, [], [], {})
+    result = runner.analyze_v2(run, data, timeline, [], [], {"f1": b"jpeg"})
     assert not result.findings and len(result.calls) == 3
 
     def fail(*args, **kwargs):
@@ -67,7 +67,7 @@ def test_negative_and_failure(monkeypatch):
 
     monkeypatch.setattr(runner.providers, "ask", fail)
     with pytest.raises(ProviderFailure):
-        runner.analyze_v2(run, data, timeline, [], [], {})
+        runner.analyze_v2(run, data, timeline, [], [], {"f1": b"jpeg"})
 
 
 def test_multiple_sources(monkeypatch):
@@ -157,7 +157,7 @@ def test_video_candidates_reach_comment_without_other_comment_entities(monkeypat
         timeline,
         [Entity(id="e_01", name="Ông An"), Entity(id="e_02", name="Bà Bình")],
         [],
-        {},
+        {"f1": b"jpeg"},
     )
     assert seen == ["e_01"]
 
@@ -191,11 +191,11 @@ def test_finding_identity_changes_with_evidence(monkeypatch):
         return answer(questions, {"pair_0"})
 
     monkeypatch.setattr(runner.providers, "ask", fake)
-    first = runner.analyze_v2(run, data, timeline, [], [], {})
-    second = runner.analyze_v2(run, data, timeline, [], [], {})
+    first = runner.analyze_v2(run, data, timeline, [], [], {"f1": b"jpeg"})
+    second = runner.analyze_v2(run, data, timeline, [], [], {"f1": b"jpeg"})
     assert [f.input.key for f in first.findings] == [f.input.key for f in second.findings]
     run.items[0].text = "Nội dung đã đổi"
-    changed = runner.analyze_v2(run, data, timeline, [], [], {})
+    changed = runner.analyze_v2(run, data, timeline, [], [], {"f1": b"jpeg"})
     assert first.findings[0].input.key != changed.findings[0].input.key
 
 
@@ -207,7 +207,7 @@ def test_comment_projection_and_replacement(monkeypatch, tmp_path):
         return answer(questions, {k for k in questions if k.startswith(("suspect_", "pair_"))})
 
     monkeypatch.setattr(runner.providers, "ask", fake)
-    result = runner.analyze_v2(run, data, timeline, [], [], {})
+    result = runner.analyze_v2(run, data, timeline, [], [], {"f1": b"jpeg"})
     comments = [f.input for f in result.findings if f.evidence[0].kind == "comment"]
     assert {f.source_id for f in comments} == {"c1", "c2"}
     assert all(f.source_kind == "comment" for f in comments)
@@ -263,12 +263,43 @@ def test_ocr_and_thumbnail_image_identity(monkeypatch):
             if f.evidence_ids in (["ocr"], ["thumb"])
         }
 
-    missing = keys({})
     first = keys({"thumb": b"one"})
     assert set(first) == {("ocr",), ("thumb",)}
     assert first == keys({"thumb": b"one"})
     second = keys({"thumb": b"two"})
-    assert all(first[k] != second[k] and missing[k] != first[k] for k in first)
+    assert all(first[k] != second[k] for k in first)
+
+
+def test_missing_frame_fails_before_provider(monkeypatch):
+    run, data, timeline = inputs()
+    called = []
+    monkeypatch.setattr(runner.providers, "ask", lambda *a, **kw: called.append(True))
+    with pytest.raises(ValueError, match="Missing image"):
+        runner.analyze_v2(run, data, timeline, [], [], {})
+    assert not called
+    run.items.append(
+        OcrEvidence(id="ocr", frame="other.jpg", start=4, text="x", bbox=(0, 0, 1, 1), score=0.9)
+    )
+    with pytest.raises(ValueError, match="Missing image.*ocr"):
+        runner.analyze_v2(run, data, timeline, [], [], {"f1": b"jpeg"})
+    assert not called
+    with pytest.raises(ValueError, match="Unknown frame"):
+        runner.analyze_v2(run, data, timeline, [], [], {"bad": b"jpeg"})
+    assert not called
+
+
+def test_producer_order_grouped_by_time():
+    run, _, timeline = inputs()
+    run.items = [SpeechEvidence(id=f"s{i}", text="x", start=i, end=i + 0.5) for i in range(8)]
+    run.items += [
+        FrameEvidence(id="frame", frame="f.jpg", start=2),
+        OcrEvidence(id="ocr", frame="f.jpg", start=2, text="x", bbox=(0, 0, 1, 1), score=0.9),
+    ]
+    timeline.segments = [Segment(id="seg_0001", start=0, end=10)]
+    batches = list(context.groups([item.model_dump(mode="json") for item in run.items], timeline))
+    assert any({"s2", "frame", "ocr"} <= {item["id"] for item in batch} for batch, _ in batches)
+    assert sum(len(primary) for _, primary in batches) == len(run.items)
+    assert len(set.union(*(primary for _, primary in batches))) == len(run.items)
 
 
 def test_same_segment_batch_neighbours():
