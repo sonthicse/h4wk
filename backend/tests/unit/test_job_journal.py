@@ -94,6 +94,10 @@ def test_journal_rejects_untrusted_event_fields(tmp_path):
     with pytest.raises(ValueError):
         append_event(engine, "job-a", "collect", "started", error_code="/tmp/private")
     with pytest.raises(ValueError):
+        append_event(engine, "job-a", "collect", "started", at=datetime(2026, 5, 1))
+    with pytest.raises(ValueError):
+        list_events(engine, "job-a", before_id=2**63)
+    with pytest.raises(ValueError):
         append_event(engine, "job-a", "unknown", "started")
     with pytest.raises(ValueError):
         append_event(engine, "missing-job", "collect", "started")

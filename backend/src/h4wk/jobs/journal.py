@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, get_args
 
 from sqlalchemy import Engine, text
 from sqlmodel import Session
@@ -19,17 +19,10 @@ ErrorCode = Literal[
     "unknown",
 ]
 
-_STEPS = {"collect", "media", "analyze", "reanalyze"}
-_STATES = {"started", "completed", "retry", "failed"}
-_PROVIDERS = {"youtube_api", "ytdlp", "supadata", "transcriptapi", "apify", "jev", "onejev"}
-_ERRORS = {
-    "timeout",
-    "rate_limited",
-    "quota_exceeded",
-    "provider_unavailable",
-    "invalid_response",
-    "unknown",
-}
+_STEPS = frozenset(get_args(Step))
+_STATES = frozenset(get_args(State))
+_PROVIDERS = frozenset(get_args(Provider))
+_ERRORS = frozenset(get_args(ErrorCode))
 
 
 def _ensure_table(engine: Engine) -> None:
@@ -68,6 +61,8 @@ def append_event(
         raise ValueError("Invalid provider")
     if error_code is not None and error_code not in _ERRORS:
         raise ValueError("Invalid error code")
+    if at is not None and (at.tzinfo is None or at.utcoffset() is None):
+        raise ValueError("Event timestamp must be timezone-aware")
     timestamp = as_aware(at or datetime.now(VN_TZ)).isoformat()
     _ensure_table(engine)
     with Session(engine) as session:
@@ -106,7 +101,9 @@ def list_events(
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
         raise ValueError("Limit must be between 1 and 500")
     if before_id is not None and (
-        not isinstance(before_id, int) or isinstance(before_id, bool) or before_id < 1
+        not isinstance(before_id, int)
+        or isinstance(before_id, bool)
+        or not 1 <= before_id <= 2**63 - 1
     ):
         raise ValueError("Invalid cursor")
     _ensure_table(engine)
