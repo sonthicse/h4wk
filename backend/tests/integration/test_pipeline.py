@@ -293,17 +293,21 @@ def test_stale_ref_hits_are_removed_when_matching_is_skipped(
     monkeypatch.setattr(pipeline, "_ref_embedder", _SameVectorEmbedder())
     _entity(client)
     _add_ref_image(data_dir)
+    monkeypatch.setattr(pipeline, "new_ulid", lambda: "0000000000000000000000000Z")
     first = client.post("/api/collect", json={"url": VIDEO}).json()[0]
     j1 = client.get(f"/api/jobs/{first['id']}").json()
     derived = data_dir / "videos" / j1["video_id"] / "derived" / j1["capture"]
     assert (derived / "ref_hits.json").exists()
     shutil.rmtree(data_dir / "entities" / "e_01" / "refs" / "image")
+    monkeypatch.setattr(pipeline, "new_ulid", lambda: "00000000000000000000000000")
     second = client.post("/api/collect", json={"url": VIDEO}).json()[0]
     j2 = client.get(f"/api/jobs/{second['id']}").json()
     assert j2["status"] == "done" and j2["capture"] == j1["capture"]
     assert not (derived / "ref_hits.json").exists()
-    latest = max((derived / "analysis").iterdir(), key=lambda p: p.name)
-    hits = json.loads((latest / "hits.json").read_text(encoding="utf-8"))
+    assert j2["run_id"] < j1["run_id"]
+    hits = json.loads(
+        (derived / "analysis" / j2["run_id"] / "hits.json").read_text(encoding="utf-8")
+    )
     assert all(h["via"] != "ref_image" for h in hits)
 
 
