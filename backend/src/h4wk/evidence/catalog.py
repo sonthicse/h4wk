@@ -1,5 +1,6 @@
 """Danh mục bản thu và phiên phân tích trong SQLite."""
 
+import hashlib
 import json
 import re
 from collections.abc import Callable
@@ -292,6 +293,34 @@ class RunCatalog:
                 ).first()
                 if current is None or current.status != status or current.files != value:
                     raise ValueError("Run already finished")
+
+    def read_run_file(self, run_id: str, name: str, *, video_id: str | None = None) -> bytes:
+        if not name or Path(name).is_absolute() or "\\" in name or ".." in Path(name).parts:
+            raise ValueError("Invalid run file")
+        with self.engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT video_id, files FROM catalog_runs WHERE id=:id"), {"id": run_id}
+            ).first()
+        if row is None or not row.files or (video_id is not None and row.video_id != video_id):
+            raise ValueError("Invalid run file")
+        try:
+            refs = json.loads(row.files)
+            entry = refs.get(name)
+            root = (self.root / "videos" / row.video_id / "runs" / run_id).resolve()
+            path = (root / name).resolve()
+            if (
+                entry is None
+                or not path.is_relative_to(root)
+                or not path.is_file()
+                or path.stat().st_size != entry["bytes"]
+            ):
+                raise ValueError("Invalid run file")
+            data = path.read_bytes()
+            if len(data) != entry["bytes"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
+                raise ValueError("Invalid run file")
+            return data
+        except (KeyError, TypeError, OSError, json.JSONDecodeError) as exc:
+            raise ValueError("Invalid run file") from exc
 
     def apply_run(
         self, run_id: str, expected_version: int, apply_alert: Callable[..., None]
