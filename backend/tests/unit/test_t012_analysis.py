@@ -2,12 +2,14 @@ import json
 
 import httpx2
 import pytest
+from sqlalchemy import create_engine
 
-from h4wk.analysis import runner
+from h4wk.alerts import service
+from h4wk.analysis import context, runner
 from h4wk.analysis.providers import Provider, ProviderFailure, Result
 from h4wk.collectors.models import Comment, Normalized, Video
 from h4wk.core.entities import Entity
-from h4wk.media.run import FrameEvidence, RunEvidence, SpeechEvidence
+from h4wk.media.run import FrameEvidence, OcrEvidence, RunEvidence, SpeechEvidence
 from h4wk.media.timeline import Segment, Timeline
 
 
@@ -195,6 +197,89 @@ def test_finding_identity_changes_with_evidence(monkeypatch):
     run.items[0].text = "Nội dung đã đổi"
     changed = runner.analyze_v2(run, data, timeline, [], [], {})
     assert first.findings[0].input.key != changed.findings[0].input.key
+
+
+def test_comment_projection_and_replacement(monkeypatch, tmp_path):
+    run, data, timeline = inputs()
+    data.comments.append(Comment(id="c2", text="Bình luận khác"))
+
+    def fake(p, state, questions, **kwargs):
+        return answer(questions, {k for k in questions if k.startswith(("suspect_", "pair_"))})
+
+    monkeypatch.setattr(runner.providers, "ask", fake)
+    result = runner.analyze_v2(run, data, timeline, [], [], {})
+    comments = [f.input for f in result.findings if f.evidence[0].kind == "comment"]
+    assert {f.source_id for f in comments} == {"c1", "c2"}
+    assert all(f.source_kind == "comment" for f in comments)
+    engine = create_engine(f"sqlite:///{tmp_path / 'alerts.db'}")
+    service.ensure_schema(engine)
+    with engine.begin() as conn:
+        service.apply_in(conn, "v", comments, 0, complete=True)
+        replacement = [f for f in comments if f.source_id == "c1"][:1]
+        service.apply_comment(conn, "v", "c1", replacement, 1)
+        result = service.apply_in(conn, "v", [], 2, complete=False)
+        assert {f.finding.key for f in result.findings} == {
+            f.key for f in comments if f.source_id == "c2"
+        } | {replacement[0].key}
+
+
+def test_frame_bytes_change_finding_identity(monkeypatch):
+    run, data, timeline = inputs()
+
+    def fake(p, state, questions, **kwargs):
+        if any(k.startswith("suspect_") for k in questions):
+            return answer(questions, {k for k in questions if k.startswith("suspect_")})
+        return answer(questions, {k for k in questions if k.startswith("pair_")})
+
+    monkeypatch.setattr(runner.providers, "ask", fake)
+
+    def key(image):
+        findings = runner.analyze_v2(run, data, timeline, [], [], {"f1": image}).findings
+        return next(f.input.key for f in findings if f.evidence_ids == ["f1"])
+
+    assert key(b"jpeg-one") == key(b"jpeg-one")
+    assert key(b"jpeg-one") != key(b"jpeg-two")
+
+
+def test_ocr_and_thumbnail_image_identity(monkeypatch):
+    run, data, timeline = inputs()
+    run.items = [
+        FrameEvidence(id="thumb", frame="thumb.jpg", start=None),
+        OcrEvidence(
+            id="ocr", frame="thumb.jpg", start=None, text="text", bbox=(0, 0, 1, 1), score=0.9
+        ),
+    ]
+
+    def fake(p, state, questions, **kwargs):
+        return answer(questions, {k for k in questions if k.startswith(("suspect_", "pair_"))})
+
+    monkeypatch.setattr(runner.providers, "ask", fake)
+
+    def keys(images):
+        findings = runner.analyze_v2(run, data, timeline, [], [], images).findings
+        return {
+            tuple(f.evidence_ids): f.input.key
+            for f in findings
+            if f.evidence_ids in (["ocr"], ["thumb"])
+        }
+
+    missing = keys({})
+    first = keys({"thumb": b"one"})
+    assert set(first) == {("ocr",), ("thumb",)}
+    assert first == keys({"thumb": b"one"})
+    second = keys({"thumb": b"two"})
+    assert all(first[k] != second[k] and missing[k] != first[k] for k in first)
+
+
+def test_same_segment_batch_neighbours():
+    run, _, timeline = inputs()
+    run.items = [SpeechEvidence(id=f"s{i}", text="x", start=i, end=i + 0.5) for i in range(8)]
+    timeline.segments = [Segment(id="seg_0001", start=0, end=10)]
+    groups = list(context.groups([i.model_dump(mode="json") for i in run.items], timeline))
+    assert "s6" in [item["id"] for item in groups[0][0]]
+    assert "s5" in [item["id"] for item in groups[1][0]]
+    assert set.union(*(primary for _, primary in groups)) == {f"s{i}" for i in range(8)}
+    assert sum(len(primary) for _, primary in groups) == 8
 
 
 def test_bounded_question_growth(monkeypatch):

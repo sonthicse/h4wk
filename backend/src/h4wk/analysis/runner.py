@@ -36,13 +36,28 @@ def analyze_v2(run, data, timeline, entities, provider_list, images, matches=Non
     known = {entity.id for entity in entities}
     if any(set(ids) - known for ids in matches.values()):
         raise ValueError("Unknown matched entity")
+    frame_hashes = {}
+    for item in items:
+        if item["id"] in images:
+            digest = hashlib.sha256(images[item["id"]]).hexdigest()
+            if item["frame"] in frame_hashes and frame_hashes[item["frame"]] != digest:
+                raise ValueError("Conflicting frame image bytes")
+            frame_hashes[item["frame"]] = digest
     video_items = [item for item in items if item["kind"] != "comment"]
     video_candidates = context.candidates(video_items, entities, matches)
     findings, calls = {}, []
     for batch, primary in context.groups(items, timeline):
         local_matches = {item["id"]: matches[item["id"]] for item in batch if item["id"] in matches}
         part = _analyze_context(
-            run, batch, entities, provider_list, images, local_matches, video_candidates, primary
+            run,
+            batch,
+            entities,
+            provider_list,
+            images,
+            local_matches,
+            video_candidates,
+            primary,
+            frame_hashes,
         )
         findings.update({finding.input.key: finding for finding in part.findings})
         calls.extend(part.calls)
@@ -52,7 +67,7 @@ def analyze_v2(run, data, timeline, entities, provider_list, images, matches=Non
 
 
 def _analyze_context(
-    run, items, entities, provider_list, images, matches, video_candidates, primary
+    run, items, entities, provider_list, images, matches, video_candidates, primary, frame_hashes
 ):
     candidates = list(
         {
@@ -161,13 +176,18 @@ def _analyze_context(
                 )
                 for item in selected
             ]
-            identity = [ref.model_dump(mode="json") for ref in refs]
+            identity = [
+                {**ref.model_dump(mode="json"), "image_sha256": frame_hashes.get(ref.frame)}
+                for ref in refs
+            ]
             digest = hashlib.sha256(
                 json.dumps(identity, ensure_ascii=False, sort_keys=True).encode("utf-8")
             ).hexdigest()
             projection = FindingInput(
-                source_kind="evidence",
-                source_id=run.video_id,
+                source_kind="comment" if items[i]["kind"] == "comment" else "evidence",
+                source_id=items[i]["id"].removeprefix("comment:")
+                if items[i]["kind"] == "comment"
+                else run.video_id,
                 location=digest,
                 content=digest,
                 entity=target,

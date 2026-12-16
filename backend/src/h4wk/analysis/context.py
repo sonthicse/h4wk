@@ -27,8 +27,14 @@ def groups(items, timeline):
     # ponytail: Tám căn cứ mỗi lô; điều chỉnh khi có benchmark ngữ cảnh thực.
     for index, segment in enumerate(segments):
         for i in range(0, len(segment), 6):
-            before = segments[index - 1][-1:] if index else []
-            after = segments[index + 1][:1] if index + 1 < len(segments) else []
+            before = segment[i - 1 : i] if i else segments[index - 1][-1:] if index else []
+            after = (
+                segment[i + 6 : i + 7]
+                if i + 6 < len(segment)
+                else segments[index + 1][:1]
+                if index + 1 < len(segments)
+                else []
+            )
             primary = segment[i : i + 6]
             yield [*before, *primary, *after], {item["id"] for item in primary}
     thumbnails = {}
