@@ -10,7 +10,14 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from h4wk.alerts.query import AlertDashboard, AlertPage, AlertSummary
 from h4wk.alerts.service import FindingInput
-from h4wk.analysis.models import EntityHit, Finding, ReviewDecision
+from h4wk.analysis.models import (
+    AnalysisEvidence,
+    AnalysisFinding,
+    AnalysisResult,
+    EntityHit,
+    Finding,
+    ReviewDecision,
+)
 from h4wk.api.alerts import DecisionBody, FindingBody
 from h4wk.api.jobs import JobPage
 from h4wk.collectors.models import Cap, CollectLevel, Normalized
@@ -38,6 +45,36 @@ def test_alert_dashboard_contract():
         AlertDashboard.model_validate(
             {**sample, "by_severity": {**sample["by_severity"], "low": -1}}
         )
+
+
+def test_analysis_contracts():
+    evidence = {"id": "s1", "kind": "speech", "quote": "Nội dung", "start": 1, "end": 2}
+    finding = {
+        "evidence_ids": ["s1"],
+        "evidence": [evidence],
+        "input": {
+            "source_kind": "evidence",
+            "source_id": "v",
+            "location": "x",
+            "content": "x",
+            "entity": None,
+            "category": "hate",
+            "severity": "high",
+        },
+    }
+    result = {"run_id": "r_1", "findings": [finding], "calls": [], "question_version": "t012/1"}
+    for model, sample in (
+        (AnalysisEvidence, evidence),
+        (AnalysisFinding, finding),
+        (AnalysisResult, result),
+    ):
+        assert model.model_validate(sample)
+        with pytest.raises(ValidationError, match="extra_forbidden"):
+            model.model_validate({**sample, "unexpected": True})
+    with pytest.raises(ValidationError, match="too_short"):
+        AnalysisFinding.model_validate({**finding, "evidence_ids": []})
+    with pytest.raises(ValidationError, match="greater_than_equal"):
+        AnalysisEvidence.model_validate({**evidence, "start": -1})
 
 
 def test_job_page_contract():

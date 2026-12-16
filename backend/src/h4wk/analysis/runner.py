@@ -36,10 +36,14 @@ def analyze_v2(run, data, timeline, entities, provider_list, images, matches=Non
     known = {entity.id for entity in entities}
     if any(set(ids) - known for ids in matches.values()):
         raise ValueError("Unknown matched entity")
+    video_items = [item for item in items if item["kind"] != "comment"]
+    video_candidates = context.candidates(video_items, entities, matches)
     findings, calls = {}, []
-    for batch in context.groups(items, timeline):
+    for batch, primary in context.groups(items, timeline):
         local_matches = {item["id"]: matches[item["id"]] for item in batch if item["id"] in matches}
-        part = _analyze_context(run, batch, entities, provider_list, images, local_matches)
+        part = _analyze_context(
+            run, batch, entities, provider_list, images, local_matches, video_candidates, primary
+        )
         findings.update({finding.input.key: finding for finding in part.findings})
         calls.extend(part.calls)
     return AnalysisResult(
@@ -47,8 +51,15 @@ def analyze_v2(run, data, timeline, entities, provider_list, images, matches=Non
     )
 
 
-def _analyze_context(run, items, entities, provider_list, images, matches):
-    candidates = context.candidates(items, entities, matches)
+def _analyze_context(
+    run, items, entities, provider_list, images, matches, video_candidates, primary
+):
+    candidates = list(
+        {
+            candidate["id"]: candidate
+            for candidate in [*video_candidates, *context.candidates(items, entities, matches)]
+        }.values()
+    )
     image_ids = [item["id"] for item in items if item["id"] in images]
     state = {
         "evidence": items,
@@ -60,6 +71,7 @@ def _analyze_context(run, items, entities, provider_list, images, matches):
     questions = {
         f"suspect_{i}": {"type": "noul", "instructions": f"Is evidence {item['id']} suspicious?"}
         for i, item in enumerate(items)
+        if item["id"] in primary
     }
     first = providers.ask(provider_list, state, questions, images=image_bytes)
     calls = [
@@ -71,7 +83,9 @@ def _analyze_context(run, items, entities, provider_list, images, matches):
         }
     ]
     suspects = [
-        i for i in range(len(items)) if first.reply["answers"][f"suspect_{i}"]["noul"] >= 0.5
+        i
+        for i, item in enumerate(items)
+        if item["id"] in primary and first.reply["answers"][f"suspect_{i}"]["noul"] >= 0.5
     ]
     if not suspects:
         return AnalysisResult(

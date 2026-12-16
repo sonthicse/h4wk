@@ -138,6 +138,65 @@ def test_invalid_answer_through_real_ask(monkeypatch):
         )
 
 
+def test_video_candidates_reach_comment_without_other_comment_entities(monkeypatch):
+    run, data, timeline = inputs()
+    data.comments.append(Comment(id="c2", text="Bà Bình"))
+    seen = []
+
+    def fake(p, state, questions, **kwargs):
+        if any(item["id"] == "comment:c1" for item in state["evidence"]):
+            seen.extend(candidate["id"] for candidate in state["candidates"])
+        return answer(questions)
+
+    monkeypatch.setattr(runner.providers, "ask", fake)
+    runner.analyze_v2(
+        run,
+        data,
+        timeline,
+        [Entity(id="e_01", name="Ông An"), Entity(id="e_02", name="Bà Bình")],
+        [],
+        {},
+    )
+    assert seen == ["e_01"]
+
+
+def test_neighbour_evidence_is_not_analyzed_twice(monkeypatch):
+    run, data, timeline = inputs()
+    run.items = run.items[:2]
+    timeline.segments = [
+        Segment(id="seg_0001", start=0, end=2),
+        Segment(id="seg_0002", start=2, end=4),
+    ]
+    seen = []
+
+    def fake(p, state, questions, **kwargs):
+        if any(name.startswith("suspect_") for name in questions):
+            seen.extend(question["instructions"] for question in questions.values())
+        return answer(questions)
+
+    monkeypatch.setattr(runner.providers, "ask", fake)
+    runner.analyze_v2(run, data, timeline, [], [], {})
+    assert sum("evidence s1 " in text for text in seen) == 1
+    assert sum("evidence s2 " in text for text in seen) == 1
+
+
+def test_finding_identity_changes_with_evidence(monkeypatch):
+    run, data, timeline = inputs()
+
+    def fake(p, state, questions, **kwargs):
+        if "suspect_0" in questions:
+            return answer(questions, {"suspect_0"})
+        return answer(questions, {"pair_0"})
+
+    monkeypatch.setattr(runner.providers, "ask", fake)
+    first = runner.analyze_v2(run, data, timeline, [], [], {})
+    second = runner.analyze_v2(run, data, timeline, [], [], {})
+    assert [f.input.key for f in first.findings] == [f.input.key for f in second.findings]
+    run.items[0].text = "Nội dung đã đổi"
+    changed = runner.analyze_v2(run, data, timeline, [], [], {})
+    assert first.findings[0].input.key != changed.findings[0].input.key
+
+
 def test_bounded_question_growth(monkeypatch):
     run, data, timeline = inputs()
     counts = []

@@ -29,7 +29,8 @@ def groups(items, timeline):
         for i in range(0, len(segment), 6):
             before = segments[index - 1][-1:] if index else []
             after = segments[index + 1][:1] if index + 1 < len(segments) else []
-            yield [*before, *segment[i : i + 6], *after]
+            primary = segment[i : i + 6]
+            yield [*before, *primary, *after], {item["id"] for item in primary}
     thumbnails = {}
     metadata = []
     for item in other:
@@ -39,11 +40,12 @@ def groups(items, timeline):
             metadata.append(item)
     for batch in [metadata, *thumbnails.values()]:
         for i in range(0, len(batch), 8):
-            yield batch[i : i + 8]
+            part = batch[i : i + 8]
+            yield part, {item["id"] for item in part}
     by_id = {item["id"]: item for item in comments}
     for item in comments:
         parent = by_id.get(f"comment:{item['parent_id']}")
-        yield [item, parent] if parent else [item]
+        yield ([item, parent] if parent else [item]), {item["id"]}
 
 
 def candidates(items, entities, matches):
