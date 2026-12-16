@@ -112,6 +112,14 @@ class MonitorSchedule:
             )
             return result.rowcount == 1
 
+    def release(self, claim: Claim) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                text("""UPDATE monitor_schedules SET claim_token=NULL
+                WHERE channel_id=:channel AND kind=:kind AND claim_token=:token"""),
+                {"channel": claim.channel_id, "kind": claim.kind, "token": claim.token},
+            )
+
     def archive(self, channel_id: str) -> None:
         with self.engine.begin() as conn:
             conn.execute(
