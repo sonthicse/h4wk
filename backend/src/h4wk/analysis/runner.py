@@ -69,6 +69,25 @@ def analyze_v2(run, data, timeline, entities, provider_list, images, matches=Non
     )
 
 
+def analyze_comment_delta(run, comment, parent, entities, provider_list, video_candidates):
+    """Phân tích một bình luận với ngữ cảnh cha đã được caller đối chiếu video."""
+    if parent is not None and parent.id != comment.parent_id:
+        raise ValueError("Parent does not match comment")
+    items = [
+        {
+            "id": f"comment:{item.id}",
+            "kind": "comment",
+            "text": item.text,
+            "parent_id": item.parent_id,
+        }
+        for item in (comment, parent)
+        if item is not None
+    ]
+    return _analyze_context(
+        run, items, entities, provider_list, {}, {}, video_candidates, {items[0]["id"]}, {}, {}
+    )
+
+
 def _analyze_context(
     run,
     items,
