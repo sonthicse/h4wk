@@ -22,9 +22,11 @@ def collect(run, data, images, matches):
     if set(images) - frames or set(matches) - frames:
         raise ValueError("Unknown frame evidence id")
     image_paths = {
-        item.frame for item in run.items if isinstance(item, FrameEvidence) and images.get(item.id)
+        (item.frame, item.start is None)
+        for item in run.items
+        if isinstance(item, FrameEvidence) and images.get(item.id)
     }
     for item in run.items:
-        if hasattr(item, "frame") and item.frame not in image_paths:
+        if hasattr(item, "frame") and (item.frame, item.start is None) not in image_paths:
             raise ValueError(f"Missing image for evidence {item.id}: {item.frame}")
     return items

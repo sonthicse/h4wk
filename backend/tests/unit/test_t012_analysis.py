@@ -288,6 +288,50 @@ def test_missing_frame_fails_before_provider(monkeypatch):
     assert not called
 
 
+def test_later_ocr_batch_attaches_frame(monkeypatch):
+    run, data, timeline = inputs()
+    run.items = [FrameEvidence(id="frame", frame="f.jpg", start=2)] + [
+        OcrEvidence(id=f"ocr{i:02}", frame="f.jpg", start=2, text="x", bbox=(0, 0, 1, 1), score=0.9)
+        for i in range(12)
+    ]
+    seen = []
+
+    def fake(p, state, questions, **kwargs):
+        if any(item["id"] == "ocr11" for item in state["evidence"]):
+            seen.append((state["image_evidence_ids"], kwargs["images"], questions))
+        return answer(questions)
+
+    monkeypatch.setattr(runner.providers, "ask", fake)
+    runner.analyze_v2(run, data, timeline, [], [], {"frame": b"jpeg"})
+    assert seen and all(ids == ["frame"] and images == [b"jpeg"] for ids, images, _ in seen)
+    assert all("evidence frame " not in str(questions) for _, _, questions in seen)
+
+
+def test_same_path_distinguishes_thumbnail(monkeypatch):
+    run, data, timeline = inputs()
+    run.items = [
+        FrameEvidence(id="frame", frame="same.jpg", start=2),
+        FrameEvidence(id="thumb", frame="same.jpg", start=None),
+        OcrEvidence(
+            id="ocr-frame", frame="same.jpg", start=2, text="x", bbox=(0, 0, 1, 1), score=0.9
+        ),
+        OcrEvidence(
+            id="ocr-thumb", frame="same.jpg", start=None, text="x", bbox=(0, 0, 1, 1), score=0.9
+        ),
+    ]
+    seen = {}
+
+    def fake(p, state, questions, **kwargs):
+        for item in state["evidence"]:
+            if item["id"].startswith("ocr-"):
+                seen[item["id"]] = (state["image_evidence_ids"], kwargs["images"])
+        return answer(questions)
+
+    monkeypatch.setattr(runner.providers, "ask", fake)
+    runner.analyze_v2(run, data, timeline, [], [], {"frame": b"video", "thumb": b"thumbnail"})
+    assert seen == {"ocr-frame": (["frame"], [b"video"]), "ocr-thumb": (["thumb"], [b"thumbnail"])}
+
+
 def test_producer_order_grouped_by_time():
     run, _, timeline = inputs()
     run.items = [SpeechEvidence(id=f"s{i}", text="x", start=i, end=i + 0.5) for i in range(8)]

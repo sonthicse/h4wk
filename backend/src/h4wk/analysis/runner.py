@@ -36,13 +36,15 @@ def analyze_v2(run, data, timeline, entities, provider_list, images, matches=Non
     known = {entity.id for entity in entities}
     if any(set(ids) - known for ids in matches.values()):
         raise ValueError("Unknown matched entity")
-    frame_hashes = {}
+    frame_hashes, frame_ids = {}, {}
     for item in items:
         if item["id"] in images:
+            key = (item["frame"], item["start"] is None)
             digest = hashlib.sha256(images[item["id"]]).hexdigest()
-            if item["frame"] in frame_hashes and frame_hashes[item["frame"]] != digest:
+            if key in frame_hashes and frame_hashes[key] != digest:
                 raise ValueError("Conflicting frame image bytes")
-            frame_hashes[item["frame"]] = digest
+            frame_hashes[key] = digest
+            frame_ids[key] = item["id"]
     video_items = [item for item in items if item["kind"] != "comment"]
     video_candidates = context.candidates(video_items, entities, matches)
     findings, calls = {}, []
@@ -58,6 +60,7 @@ def analyze_v2(run, data, timeline, entities, provider_list, images, matches=Non
             video_candidates,
             primary,
             frame_hashes,
+            frame_ids,
         )
         findings.update({finding.input.key: finding for finding in part.findings})
         calls.extend(part.calls)
@@ -67,7 +70,16 @@ def analyze_v2(run, data, timeline, entities, provider_list, images, matches=Non
 
 
 def _analyze_context(
-    run, items, entities, provider_list, images, matches, video_candidates, primary, frame_hashes
+    run,
+    items,
+    entities,
+    provider_list,
+    images,
+    matches,
+    video_candidates,
+    primary,
+    frame_hashes,
+    frame_ids,
 ):
     candidates = list(
         {
@@ -75,7 +87,13 @@ def _analyze_context(
             for candidate in [*video_candidates, *context.candidates(items, entities, matches)]
         }.values()
     )
-    image_ids = [item["id"] for item in items if item["id"] in images]
+    image_ids = list(
+        dict.fromkeys(
+            frame_ids[(item["frame"], item.get("start") is None)]
+            for item in items
+            if item.get("frame")
+        )
+    )
     state = {
         "evidence": items,
         "candidates": candidates,
@@ -177,7 +195,10 @@ def _analyze_context(
                 for item in selected
             ]
             identity = [
-                {**ref.model_dump(mode="json"), "image_sha256": frame_hashes.get(ref.frame)}
+                {
+                    **ref.model_dump(mode="json"),
+                    "image_sha256": frame_hashes.get((ref.frame, ref.start is None)),
+                }
                 for ref in refs
             ]
             digest = hashlib.sha256(
