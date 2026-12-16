@@ -27,33 +27,39 @@ function ProviderTest({ provider }: { provider: AIProvider['provider'] }) {
   )
 }
 
-function ProvidersForm({ data }: { data: AISettings }) {
+function ProvidersForm({ data, refreshing }: { data: AISettings; refreshing: boolean }) {
   const client = useQueryClient()
-  const [saved, setSaved] = useState(data)
-  const [draft, setDraft] = useState(data)
+  const [editing, setEditing] = useState<{ base: AISettings; value: AISettings } | null>(null)
+  const draft = editing?.value ?? data
   const [justSaved, setJustSaved] = useState(false)
   const save = useMutation({
     mutationFn: putAISettings,
     onSuccess: (result) => {
-      setSaved(result)
-      setDraft(result)
-      setJustSaved(true)
       client.setQueryData(['ai-settings'], result)
+      setEditing(null)
+      setJustSaved(true)
     },
   })
-  const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
-  function update(index: number, changes: Partial<AIProvider>) {
-    setDraft((current) => ({ providers: current.providers.map((p, i) => i === index ? { ...p, ...changes } : p) }))
+  const dirty = editing !== null && JSON.stringify(draft) !== JSON.stringify(editing.base)
+  const conflict = dirty && JSON.stringify(editing.base) !== JSON.stringify(data)
+  function edit(change: (current: AISettings) => AISettings) {
+    setEditing((current) => {
+      const base = current?.base ?? data
+      const value = change(current?.value ?? data)
+      return JSON.stringify(value) === JSON.stringify(base) ? null : { base, value }
+    })
     setJustSaved(false)
   }
+  function update(index: number, changes: Partial<AIProvider>) {
+    edit((current) => ({ providers: current.providers.map((p, i) => i === index ? { ...p, ...changes } : p) }))
+  }
   function move(index: number, direction: number) {
-    setDraft((current) => {
+    edit((current) => {
       const providers = [...current.providers]
       const target = index + direction
       ;[providers[index], providers[target]] = [providers[target], providers[index]]
       return { providers }
     })
-    setJustSaved(false)
   }
   return (
     <div className="space-y-5">
@@ -61,11 +67,12 @@ function ProvidersForm({ data }: { data: AISettings }) {
         <h2 className="text-lg font-semibold">AI providers</h2>
         <div className="flex flex-wrap items-center gap-3">
           {dirty ? <span className="text-sm">Unsaved changes</span> : justSaved && <span role="status" className="text-sm">Saved</span>}
-          <Button variant="outline" disabled={!dirty || save.isPending} onClick={() => { setDraft(saved); setJustSaved(false); save.reset() }}>Discard</Button>
-          <Button disabled={!dirty || save.isPending} onClick={() => save.mutate(draft)}>{save.isPending ? 'Saving…' : 'Save'}</Button>
+          <Button variant="outline" disabled={!dirty || save.isPending} onClick={() => { setEditing(null); setJustSaved(false); save.reset() }}>Discard</Button>
+          <Button disabled={!dirty || conflict || refreshing || save.isPending} onClick={() => save.mutate(draft)}>{save.isPending ? 'Saving…' : 'Save'}</Button>
         </div>
       </div>
       {save.error && <p role="alert" className="text-sm text-destructive">Could not save settings: {save.error.message}</p>}
+      {conflict && <p role="alert" className="text-sm text-destructive">Saved settings changed while you were editing. Discard your changes to load the latest settings before editing again.</p>}
       <p className="text-sm text-muted-foreground">Providers are tried in order. If OneJev fails, an enabled Jev provider may send data to the cloud and incur charges. Enable only OneJev for local-only use. Tests use saved settings and may incur charges.</p>
       {draft.providers.length === 0 && <p className="text-sm text-muted-foreground">No AI providers configured.</p>}
       <div className="space-y-4">
@@ -92,5 +99,8 @@ export default function AIProvidersPage() {
   const settings = useQuery({ queryKey: ['ai-settings'], queryFn: getAISettings })
   if (!settings.data && settings.isError) return <Alert variant="destructive"><AlertTitle>Could not load AI providers</AlertTitle><AlertDescription>{settings.error.message} <Button variant="outline" size="sm" onClick={() => settings.refetch()}>Retry</Button></AlertDescription></Alert>
   if (!settings.data) return <Skeleton className="h-96 w-full" />
-  return <ProvidersForm data={settings.data} />
+  return <>
+    {settings.isRefetchError && <Alert variant="destructive"><AlertTitle>Could not refresh AI providers</AlertTitle><AlertDescription>{settings.error.message} <Button variant="outline" size="sm" onClick={() => settings.refetch()}>Retry</Button></AlertDescription></Alert>}
+    <ProvidersForm data={settings.data} refreshing={settings.isFetching || settings.isRefetchError} />
+  </>
 }
