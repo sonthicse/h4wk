@@ -63,7 +63,11 @@ class MonitorSync:
                 ),
                 {"id": channel_id},
             ).first()
-            if not channel or not channel.active:
+            if (
+                not channel
+                or not channel.active
+                or (not channel.initialized and channel.initial_limit is None)
+            ):
                 return
             initializing = not channel.initialized
             for index, video_id in enumerate(ids):
@@ -167,7 +171,7 @@ class MonitorSync:
                                 raise ValueError("Video statistics mismatch")
                             result = result.model_copy(update={"published_at": video.published_at})
                             self.statistics.save_video(result, source, self.now())
-                self.schedule.complete(claim, self.now())
+                self.schedule.complete(claim, max(cutoff, self.now()))
             except Exception as exc:
                 self.schedule.complete(claim, max(cutoff, self.now()))
                 errors.append(exc)

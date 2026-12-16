@@ -84,6 +84,91 @@ def test_source_failure_does_not_block_other_schedules(tmp_path):
     assert sync.schedule.claim(NOW) is None
 
 
+def test_backward_clock_does_not_repeat_claims(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'clock.db'}")
+    clock = [NOW]
+    calls = []
+    ticks = []
+
+    def now():
+        ticks.append(None)
+        if len(ticks) > 50:
+            raise AssertionError("schedule repeated")
+        return clock[0]
+
+    def listing(channel):
+        calls.append(channel)
+        if len(calls) > 4:
+            raise AssertionError("schedule repeated")
+        return []
+
+    sync = MonitorSync(
+        engine,
+        now,
+        listing,
+        None,
+        None,
+        None,
+        lambda channel: (Channel(id=channel, title=""), "fake"),
+        lambda conn, channel, video: video,
+        lambda job: None,
+    )
+    for channel in ("a", "b"):
+        sync.add_channel(channel, INTERVALS, 0)
+    clock[0] = NOW
+
+    def backwards(channel):
+        clock[0] = NOW - timedelta(minutes=2)
+        return listing(channel)
+
+    sync.list_videos = backwards
+    sync.run_due(lambda channel: [])
+    assert calls == ["a", "b", "a", "b"]
+    with engine.connect() as conn:
+        assert (
+            conn.execute(
+                text("SELECT count(*) FROM monitor_schedules WHERE next_at<=:cutoff"),
+                {"cutoff": NOW.timestamp()},
+            ).scalar_one()
+            == 0
+        )
+
+
+@pytest.mark.parametrize("limit", [0, 1])
+def test_legacy_channel_waits_for_initial_limit(tmp_path, limit):
+    engine = create_engine(f"sqlite:///{tmp_path / 'legacy.db'}")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE TABLE monitor_channels (channel_id TEXT PRIMARY KEY, "
+                "active INTEGER NOT NULL DEFAULT 1, initialized INTEGER NOT NULL DEFAULT 0)"
+            )
+        )
+        conn.execute(text("INSERT INTO monitor_channels VALUES ('a', 1, 0)"))
+    dispatched = []
+    sync = MonitorSync(
+        engine,
+        lambda: NOW,
+        lambda channel: ["v1", "v2"],
+        None,
+        None,
+        None,
+        lambda channel: (Channel(id=channel, title=""), "fake"),
+        lambda conn, channel, video: video,
+        dispatched.append,
+    )
+    sync.schedule.configure("a", INTERVALS, NOW)
+    sync.run_due(lambda channel: [])
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT initialized FROM monitor_channels")).scalar_one() == 0
+        assert conn.execute(text("SELECT count(*) FROM monitor_known_videos")).scalar_one() == 0
+    sync.add_channel("a", INTERVALS, limit)
+    assert dispatched == (["v1"] if limit else [])
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT initialized FROM monitor_channels")).scalar_one() == 1
+        assert conn.execute(text("SELECT count(*) FROM monitor_known_videos")).scalar_one() == 2
+
+
 def test_monitor_lifecycle(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'monitor.db'}")
     calls, dispatched = [], []
