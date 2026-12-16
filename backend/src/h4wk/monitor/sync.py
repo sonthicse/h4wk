@@ -39,20 +39,28 @@ class MonitorSync:
                 channel_id TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 1,
                 initialized INTEGER NOT NULL DEFAULT 0)""")
             )
+            columns = {
+                row.name for row in conn.execute(text("PRAGMA table_info(monitor_channels)"))
+            }
+            if "initial_limit" not in columns:
+                conn.execute(text("ALTER TABLE monitor_channels ADD COLUMN initial_limit INTEGER"))
             conn.execute(
                 text("""CREATE TABLE IF NOT EXISTS monitor_known_videos (
                 channel_id TEXT NOT NULL, video_id TEXT NOT NULL,
                 PRIMARY KEY(channel_id, video_id))""")
             )
 
-    def _discover(self, channel_id, initial_limit=None):
+    def _discover(self, channel_id):
         ids = list(dict.fromkeys(self.list_videos(channel_id)))
         if any(not isinstance(item, str) or not item.strip() for item in ids):
             raise ValueError("Video IDs must be non-empty strings")
         jobs = []
         with self.engine.begin() as conn:
             channel = conn.execute(
-                text("SELECT active, initialized FROM monitor_channels WHERE channel_id=:id"),
+                text(
+                    "SELECT active, initialized, initial_limit FROM monitor_channels "
+                    "WHERE channel_id=:id"
+                ),
                 {"id": channel_id},
             ).first()
             if not channel or not channel.active:
@@ -65,7 +73,8 @@ class MonitorSync:
                     {"channel": channel_id, "video": video_id},
                 ).first()
                 if inserted and (
-                    not initializing or (initial_limit is not None and index < initial_limit)
+                    not initializing
+                    or (channel.initial_limit is not None and index < channel.initial_limit)
                 ):
                     jobs.append(self.create_job(conn, channel_id, video_id))
             if initializing:
@@ -88,11 +97,14 @@ class MonitorSync:
         with self.engine.begin() as conn:
             conn.execute(
                 text(
-                    "INSERT INTO monitor_channels (channel_id) VALUES (:id) ON CONFLICT DO NOTHING"
+                    "INSERT INTO monitor_channels (channel_id, initial_limit) VALUES (:id, :limit) "
+                    "ON CONFLICT(channel_id) DO UPDATE SET initial_limit=excluded.initial_limit "
+                    "WHERE monitor_channels.initialized=0 "
+                    "AND monitor_channels.initial_limit IS NULL"
                 ),
-                {"id": channel_id},
+                {"id": channel_id, "limit": initial_limit},
             )
-        self._discover(channel_id, initial_limit)
+        self._discover(channel_id)
 
     def archive(self, channel_id):
         with self.engine.begin() as conn:
@@ -121,7 +133,10 @@ class MonitorSync:
             )
 
     def run_due(self, saved_videos):
-        while claim := self.schedule.claim(self.now()):
+        """Chạy các lịch đến hạn đầu lượt; báo mọi lỗi sau khi xử lý các lịch khác."""
+        cutoff = self.now()
+        errors = []
+        while claim := self.schedule.claim(cutoff):
             try:
                 if claim.kind == "new_videos":
                     self._discover(claim.channel_id)
@@ -153,6 +168,10 @@ class MonitorSync:
                             result = result.model_copy(update={"published_at": video.published_at})
                             self.statistics.save_video(result, source, self.now())
                 self.schedule.complete(claim, self.now())
-            except Exception:
-                self.schedule.release(claim)
-                raise
+            except Exception as exc:
+                self.schedule.complete(claim, max(cutoff, self.now()))
+                errors.append(exc)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise ExceptionGroup("Monitor schedules failed", errors)

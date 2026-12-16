@@ -28,6 +28,62 @@ def test_claims_are_unique_and_restart_does_not_replay(tmp_path):
     assert second.claim(NOW + timedelta(days=3, seconds=60)) is not None
 
 
+def test_initial_discovery_retries_after_restart(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'retry.db'}")
+    attempts = []
+    dispatched = []
+
+    def listing(channel):
+        attempts.append(channel)
+        if len(attempts) == 1:
+            raise RuntimeError("source unavailable")
+        return ["v1", "v2"]
+
+    args = (
+        engine,
+        lambda: NOW,
+        listing,
+        None,
+        None,
+        None,
+        lambda channel: (Channel(id=channel, title=""), "fake"),
+    )
+    sync = MonitorSync(*args, lambda conn, channel, video: video, dispatched.append)
+    with pytest.raises(RuntimeError, match="source unavailable"):
+        sync.add_channel("a", INTERVALS, 1)
+    sync = MonitorSync(*args, lambda conn, channel, video: video, dispatched.append)
+    sync.run_due(lambda channel: [])
+    assert dispatched == ["v1"]
+
+
+def test_source_failure_does_not_block_other_schedules(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'failure.db'}")
+    calls = []
+
+    def listing(channel):
+        calls.append(channel)
+        if channel == "a" and calls.count("a") > 1:
+            raise RuntimeError("source unavailable")
+        return []
+
+    args = (
+        engine,
+        lambda: NOW,
+        listing,
+        None,
+        None,
+        None,
+        lambda channel: (Channel(id=channel, title=""), "fake"),
+    )
+    sync = MonitorSync(*args, lambda conn, channel, video: video, lambda job: None)
+    sync.add_channel("a", INTERVALS, 0)
+    sync.add_channel("b", INTERVALS, 0)
+    with pytest.raises(RuntimeError, match="source unavailable"):
+        sync.run_due(lambda channel: [])
+    assert calls == ["a", "b", "a", "b"]
+    assert sync.schedule.claim(NOW) is None
+
+
 def test_monitor_lifecycle(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'monitor.db'}")
     calls, dispatched = [], []
