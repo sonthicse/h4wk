@@ -1019,6 +1019,119 @@
         }
       }
     },
+    "/api/monitor/channels": {
+      "get": {
+        "tags": [
+          "monitor"
+        ],
+        "summary": "List Monitor Channels",
+        "operationId": "list_monitor_channels_api_monitor_channels_get",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "monitored",
+                "archived"
+              ],
+              "type": "string",
+              "default": "monitored",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorChannelPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/monitor/channels/{channel_id}": {
+      "get": {
+        "tags": [
+          "monitor"
+        ],
+        "summary": "Get Monitor Channel",
+        "operationId": "get_monitor_channel_api_monitor_channels__channel_id__get",
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Channel Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorChannelDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/review/queue": {
       "get": {
         "tags": [
@@ -5352,6 +5465,146 @@
           "model"
         ],
         "title": "ModelRef"
+      },
+      "MonitorChannel": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "active"
+        ],
+        "title": "MonitorChannel"
+      },
+      "MonitorChannelDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/MonitorSchedule"
+            },
+            "type": "array",
+            "title": "Schedules"
+          },
+          "subscribers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonitorSubscribers"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "active",
+          "schedules",
+          "subscribers"
+        ],
+        "title": "MonitorChannelDetail"
+      },
+      "MonitorChannelPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MonitorChannel"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "MonitorChannelPage"
+      },
+      "MonitorSchedule": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "new_videos",
+              "comments",
+              "statistics"
+            ],
+            "title": "Kind"
+          },
+          "interval_seconds": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Interval Seconds"
+          },
+          "next_at": {
+            "type": "string",
+            "title": "Next At"
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "interval_seconds",
+          "next_at",
+          "running"
+        ],
+        "title": "MonitorSchedule"
+      },
+      "MonitorSubscribers": {
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Value"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "observed_at": {
+            "type": "string",
+            "title": "Observed At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value",
+          "source",
+          "observed_at"
+        ],
+        "title": "MonitorSubscribers"
       },
       "Occurrence": {
         "properties": {

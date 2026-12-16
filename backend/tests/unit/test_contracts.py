@@ -20,6 +20,13 @@ from h4wk.analysis.models import (
 )
 from h4wk.api.alerts import DecisionBody, FindingBody
 from h4wk.api.jobs import JobPage
+from h4wk.api.monitor import (
+    MonitorChannel,
+    MonitorChannelDetail,
+    MonitorChannelPage,
+    MonitorSchedule,
+    MonitorSubscribers,
+)
 from h4wk.api.videos import CatalogCapture, CatalogDetail, CatalogPage, CatalogRun, CatalogVideo
 from h4wk.collectors.models import Cap, CollectLevel, Normalized
 from h4wk.core.ai_settings import DEFAULT, AISettings
@@ -60,6 +67,35 @@ def test_video_catalog_contract():
         assert model.model_validate(sample)
         with pytest.raises(ValidationError, match="extra_forbidden"):
             model.model_validate({**sample, "path": "secret"})
+
+
+def test_monitor_contracts():
+    channel = {"id": "UC123", "active": True}
+    schedule = {
+        "kind": "new_videos",
+        "interval_seconds": 60,
+        "next_at": "2026-12-16T12:00:00+07:00",
+        "running": False,
+    }
+    subscribers = {"value": 0, "source": "youtube_api", "observed_at": schedule["next_at"]}
+    detail = {**channel, "schedules": [schedule], "subscribers": subscribers}
+    for model, sample in (
+        (MonitorChannel, channel),
+        (MonitorChannelPage, {"items": [channel], "total": 1}),
+        (MonitorSchedule, schedule),
+        (MonitorSubscribers, subscribers),
+        (MonitorChannelDetail, detail),
+        (MonitorChannelDetail, {**channel, "schedules": [], "subscribers": None}),
+    ):
+        assert model.model_validate(sample)
+        with pytest.raises(ValidationError, match="extra_forbidden"):
+            model.model_validate({**sample, "unexpected": True})
+    with pytest.raises(ValidationError, match="literal_error"):
+        MonitorSchedule.model_validate({**schedule, "kind": "unknown"})
+    with pytest.raises(ValidationError, match="greater_than_equal"):
+        MonitorSubscribers.model_validate({**subscribers, "value": -1})
+    with pytest.raises(ValidationError, match="greater_than_equal"):
+        MonitorChannelPage.model_validate({"items": [], "total": -1})
 
 
 def test_alert_dashboard_contract():

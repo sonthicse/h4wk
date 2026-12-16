@@ -1,0 +1,73 @@
+from datetime import datetime, timedelta, timezone
+
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from h4wk.collectors.models import Channel
+from h4wk.core.db import get_engine
+from h4wk.monitor.schedule import KINDS, MonitorSchedule
+from h4wk.monitor.statistics import MonitorStatistics
+
+
+def test_monitor_read_api(client: TestClient):
+    engine = get_engine()
+    MonitorSchedule(engine)
+    MonitorStatistics(engine)
+    with engine.begin() as conn:
+        conn.execute(
+            text("""CREATE TABLE monitor_channels (
+            channel_id TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 1,
+            initialized INTEGER NOT NULL DEFAULT 0, initial_limit INTEGER)""")
+        )
+        conn.execute(
+            text("INSERT INTO monitor_channels VALUES ('active', 1, 0, 2), ('archived', 0, 0, 2)")
+        )
+    now = datetime(2026, 12, 16, 12, tzinfo=timezone(timedelta(hours=7)))
+    MonitorSchedule(engine).configure("active", dict.fromkeys(KINDS, 60), now)
+    MonitorSchedule(engine).archive("archived")
+    with engine.begin() as conn:
+        conn.execute(
+            text("DELETE FROM monitor_schedules WHERE channel_id='active' AND kind='statistics'")
+        )
+        conn.execute(
+            text("""UPDATE monitor_schedules SET next_at=0, claim_token='claimed'
+                WHERE channel_id='active' AND kind='comments'""")
+        )
+    MonitorStatistics(engine).save_channel(
+        Channel(id="active", title="A", subscriber_count=0), "ytapi", now
+    )
+
+    assert client.get("/api/monitor/channels").json() == {
+        "items": [{"id": "active", "active": True}],
+        "total": 1,
+    }
+    assert client.get("/api/monitor/channels?scope=archived").json() == {
+        "items": [{"id": "archived", "active": False}],
+        "total": 1,
+    }
+    assert client.get("/api/monitor/channels?offset=1&limit=1").json() == {"items": [], "total": 1}
+    detail = client.get("/api/monitor/channels/active")
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["id"] == "active" and body["active"] is True
+    assert [row["kind"] for row in body["schedules"]] == ["new_videos", "comments"]
+    assert body["schedules"][1]["next_at"].startswith("1970-01-01T07:00:00+07:00")
+    assert body["schedules"][1]["running"] is True
+    assert body["schedules"][0]["running"] is False
+    assert body["subscribers"] == {"value": 0, "source": "ytapi", "observed_at": now.isoformat()}
+    assert client.get("/api/monitor/channels/missing").status_code == 404
+
+
+def test_monitor_read_requires_login(anon_client: TestClient):
+    assert anon_client.get("/api/monitor/channels").status_code == 401
+    assert anon_client.get("/api/monitor/channels/anything").status_code == 401
+
+
+def test_monitor_read_empty_list(client: TestClient):
+    assert client.get("/api/monitor/channels").json() == {"items": [], "total": 0}
+
+
+def test_monitor_scope_and_pagination_validation(client: TestClient):
+    assert client.get("/api/monitor/channels?scope=invalid").status_code == 422
+    assert client.get("/api/monitor/channels?limit=0").status_code == 422
+    assert client.get("/api/monitor/channels?offset=-1").status_code == 422

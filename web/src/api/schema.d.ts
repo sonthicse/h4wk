@@ -312,6 +312,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/monitor/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Monitor Channels */
+        get: operations["list_monitor_channels_api_monitor_channels_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/monitor/channels/{channel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Monitor Channel */
+        get: operations["get_monitor_channel_api_monitor_channels__channel_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/review/queue": {
         parameters: {
             query?: never;
@@ -1685,6 +1719,53 @@ export interface components {
             /** Model */
             model: string;
         };
+        /** MonitorChannel */
+        MonitorChannel: {
+            /** Id */
+            id: string;
+            /** Active */
+            active: boolean;
+        };
+        /** MonitorChannelDetail */
+        MonitorChannelDetail: {
+            /** Id */
+            id: string;
+            /** Active */
+            active: boolean;
+            /** Schedules */
+            schedules: components["schemas"]["MonitorSchedule"][];
+            subscribers: components["schemas"]["MonitorSubscribers"] | null;
+        };
+        /** MonitorChannelPage */
+        MonitorChannelPage: {
+            /** Items */
+            items: components["schemas"]["MonitorChannel"][];
+            /** Total */
+            total: number;
+        };
+        /** MonitorSchedule */
+        MonitorSchedule: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "new_videos" | "comments" | "statistics";
+            /** Interval Seconds */
+            interval_seconds: number;
+            /** Next At */
+            next_at: string;
+            /** Running */
+            running: boolean;
+        };
+        /** MonitorSubscribers */
+        MonitorSubscribers: {
+            /** Value */
+            value: number;
+            /** Source */
+            source: string;
+            /** Observed At */
+            observed_at: string;
+        };
         /** Occurrence */
         Occurrence: {
             /** Segment Id */
@@ -3007,6 +3088,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Finding"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_monitor_channels_api_monitor_channels_get: {
+        parameters: {
+            query?: {
+                scope?: "monitored" | "archived";
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorChannelPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_monitor_channel_api_monitor_channels__channel_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorChannelDetail"];
                 };
             };
             /** @description Validation Error */

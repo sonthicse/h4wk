@@ -13,6 +13,7 @@ from h4wk.api import (
     entities,
     events,
     jobs,
+    monitor,
     review,
     settings,
     videos,
@@ -41,6 +42,7 @@ app.include_router(auth_api.router)
 app.include_router(alerts.router)
 app.include_router(entities.router)
 app.include_router(jobs.router)
+app.include_router(monitor.router)
 app.include_router(review.router)
 app.include_router(videos.router)
 app.include_router(videos.catalog_router)
