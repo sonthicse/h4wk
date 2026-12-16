@@ -141,34 +141,36 @@ class RunCatalog:
             ).first()
             if row is None:
                 raise ValueError("Unknown run")
-            path = self.root / row.path
-            try:
-                if sha256_file(path / "manifest.json") != row.manifest_hash or any(
-                    item.status != FileStatus.OK for item in verify(path)
-                ):
-                    raise ValueError("Invalid capture files")
-                data = Normalized.model_validate_json((path / "normalized.json").read_bytes())
-            except OSError as exc:
-                raise ValueError("Invalid capture files") from exc
-            result = {comment.id: comment for comment in data.comments}
-            for entry in json.loads(row.comments):
-                if len(entry) != 4:
-                    raise ValueError("Missing comment snapshot parent")
-                comment_id, version, _observed, parent = entry
-                content = conn.execute(
-                    text(
-                        "SELECT content FROM monitor_comment_versions WHERE video_id=:video "
-                        "AND comment_id=:id AND version=:version"
-                    ),
-                    {"video": row.video_id, "id": comment_id, "version": version},
-                ).scalar_one_or_none()
-                if content is None:
-                    raise ValueError("Missing comment version")
-                base = result.get(comment_id)
-                result[comment_id] = (base or Comment(id=comment_id, text=content)).model_copy(
-                    update={"text": content, "parent_id": parent}
-                )
-            return list(result.values())
+            if any(len(entry) != 4 for entry in json.loads(row.comments)):
+                raise ValueError("Missing comment snapshot parent")
+            versions = conn.execute(
+                text(
+                    "SELECT json_extract(j.value, '$[0]') AS id, "
+                    "json_extract(j.value, '$[3]') AS parent, v.content "
+                    "FROM json_each(:snapshot) j LEFT JOIN monitor_comment_versions v "
+                    "ON v.video_id=:video AND v.comment_id=json_extract(j.value, '$[0]') "
+                    "AND v.version=json_extract(j.value, '$[1]') ORDER BY j.key"
+                ),
+                {"snapshot": row.comments, "video": row.video_id},
+            ).all()
+        path = self.root / row.path
+        try:
+            if sha256_file(path / "manifest.json") != row.manifest_hash or any(
+                item.status != FileStatus.OK for item in verify(path)
+            ):
+                raise ValueError("Invalid capture files")
+            data = Normalized.model_validate_json((path / "normalized.json").read_bytes())
+        except OSError as exc:
+            raise ValueError("Invalid capture files") from exc
+        result = {comment.id: comment for comment in data.comments}
+        for version in versions:
+            if version.content is None:
+                raise ValueError("Missing comment version")
+            base = result.get(version.id)
+            result[version.id] = (base or Comment(id=version.id, text=version.content)).model_copy(
+                update={"text": version.content, "parent_id": version.parent}
+            )
+        return list(result.values())
 
     def start_run(
         self,
@@ -326,12 +328,7 @@ class RunCatalog:
             if (
                 current != expected_version
                 or current != row["base_version"]
-                or (
-                    [entry[:3] for entry in json.loads(self._comments(conn, video))]
-                    if any(len(entry) == 3 for entry in json.loads(row["comments"]))
-                    else json.loads(self._comments(conn, video))
-                )
-                != json.loads(row["comments"])
+                or self._comments(conn, video) != row["comments"]
                 or version_in(conn, video) != row["alert_version"]
             ):
                 raise Changed(video)
