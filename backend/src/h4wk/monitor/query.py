@@ -1,12 +1,11 @@
-"""Queries de doc trang thai Monitor da luu trong SQLite."""
+"""Truy vấn trạng thái Monitor đã lưu trong SQLite."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
 from sqlalchemy import Engine, inspect, text
 
+from h4wk.core.types import VN_TZ
 from h4wk.monitor.schedule import KINDS
-
-VN_TZ = timezone(timedelta(hours=7))
 
 
 class MonitorQuery:
