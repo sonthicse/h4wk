@@ -211,6 +211,7 @@ class Orchestrator:
         writer: _Workdirs,
         calls: list[SourceCall],
         collection_id: str | None = None,
+        completeness: list[bool] | None = None,
     ) -> tuple[str | None, Normalized | None]:
         candidates = [
             n
@@ -224,7 +225,9 @@ class Orchestrator:
             if self.state.suspended(name):
                 calls.append(SourceCall(provider=name, what=cap, status=SourceStatus.SUSPENDED))
                 continue
-            result, stop = self._try_source(name, cap, target, writer, calls, collection_id)
+            result, stop = self._try_source(
+                name, cap, target, writer, calls, collection_id, completeness
+            )
             if result is not None:
                 return name, result
             if stop:
@@ -240,6 +243,7 @@ class Orchestrator:
         writer: _Workdirs,
         calls: list[SourceCall],
         collection_id: str | None = None,
+        completeness: list[bool] | None = None,
     ) -> tuple[Normalized | None, bool]:
         source = self.collectors[name]
         for attempt in range(TRANSIENT_RETRIES + 1):
@@ -286,6 +290,8 @@ class Orchestrator:
                 return None, isinstance(e, NotFound)
             calls.append(self._call(name, cap, SourceStatus.OK, started, t0, cost=result.cost))
             self.state.record(name, failed=False)
+            if completeness is not None:
+                completeness.append(result.comments_complete)
             return result.normalized, False
         return None, False
 

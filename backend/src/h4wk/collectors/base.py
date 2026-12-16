@@ -37,6 +37,7 @@ class Unsupported(CollectorError):
 class FetchResult:
     normalized: Normalized
     cost: Cost | None = None
+    comments_complete: bool = False
 
 
 @dataclass(frozen=True)

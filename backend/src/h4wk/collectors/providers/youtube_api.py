@@ -232,7 +232,7 @@ class YouTubeApiCollector:
         except ValueError:
             body = None
         if empty_on and _reason(body) == empty_on:
-            return {"items": []}
+            return {"items": [], "_comments_disabled": True}
         err = classify_error(r.status_code, body)
         if isinstance(err, QuotaExceeded):
             quota.exhaust(self.now())
@@ -271,8 +271,13 @@ class YouTubeApiCollector:
         if _TARGET_KIND.get(cap) != target.kind:
             raise Unsupported(f"{cap} does not apply to {target.kind}")
         self._units = 0
+        self._comments_complete = False
         normalized = self._fetch(cap, target, workdir)
-        return FetchResult(normalized=normalized, cost=Cost(quota_units=self._units))
+        return FetchResult(
+            normalized=normalized,
+            cost=Cost(quota_units=self._units),
+            comments_complete=self._comments_complete,
+        )
 
     def _fetch(self, cap: Cap, target: Target, workdir: Path) -> Normalized:
         n: dict[str, Any] = {"schema": "h4wk.normalized/1"}
@@ -313,6 +318,17 @@ class YouTubeApiCollector:
                 )
                 reply_pages[t["id"]] = rp
                 replies[t["id"]] = [c for p in rp for c in p.get("items") or []]
+        self._comments_complete = all(
+            "items" in page and not page.get("_comments_disabled") for page in pages
+        ) and all(
+            "totalReplyCount" in t["snippet"]
+            and (
+                len(replies.get(t["id"], t.get("replies", {}).get("comments", [])))
+                >= t["snippet"]["totalReplyCount"]
+            )
+            and all("items" in page for page in reply_pages.get(t["id"], []))
+            for t in threads
+        )
         self._write_json(
             workdir / f"{target.id}.comments.json", {"threads": pages, "replies": reply_pages}
         )
