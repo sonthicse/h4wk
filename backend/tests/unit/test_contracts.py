@@ -12,6 +12,7 @@ from h4wk.alerts.query import AlertPage, AlertSummary
 from h4wk.alerts.service import FindingInput
 from h4wk.analysis.models import EntityHit, Finding, ReviewDecision
 from h4wk.api.alerts import DecisionBody, FindingBody
+from h4wk.api.jobs import JobPage
 from h4wk.collectors.models import Cap, CollectLevel, Normalized
 from h4wk.core.ai_settings import DEFAULT, AISettings
 from h4wk.core.config import REPO_ROOT
@@ -20,6 +21,15 @@ from h4wk.core.entities import EntitiesConfig, Entity
 from h4wk.evidence.models import Manifest
 from h4wk.media.run import RunEvidence
 from h4wk.media.timeline import Timeline
+
+
+def test_job_page_contract():
+    sample = {"items": [], "total": 0}
+    assert JobPage.model_validate(sample)
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        JobPage.model_validate({**sample, "unexpected": True})
+    with pytest.raises(ValidationError, match="greater_than_equal"):
+        JobPage.model_validate({**sample, "total": -1})
 
 
 def test_ai_settings_contract():

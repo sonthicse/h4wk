@@ -4,11 +4,11 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import delete
+from sqlalchemy import delete, func
 from sqlalchemy.dialects.sqlite import insert
 from sqlmodel import Field, Session, SQLModel, select
 
@@ -19,6 +19,7 @@ from h4wk.collectors.targets import TargetKind, parse_target
 from h4wk.core import audit
 from h4wk.core.db import JobRow, as_aware, get_session
 from h4wk.core.ids import new_ulid
+from h4wk.core.types import Contract
 from h4wk.evidence.models import Manifest
 from h4wk.jobs import pipeline
 
@@ -218,6 +219,33 @@ def reanalyze(body: ReanalyzeBody, actor: ActorDep, session: SessionDep) -> list
 def list_jobs(session: SessionDep) -> list[Job]:
     q = select(JobRow).order_by(JobRow.created_at.desc())  # type: ignore[union-attr]
     return [Job.of(r) for r in session.exec(q).all()]
+
+
+class JobPage(Contract):
+    items: list[Job]
+    total: Annotated[int, Field(ge=0)]
+
+
+@router.get("/api/jobs/page")
+def list_jobs_page(
+    session: SessionDep,
+    scope: Literal["active", "history", "all"] = "all",
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> JobPage:
+    active = JobRow.status.in_(("waiting", "queued", "running"))  # type: ignore[union-attr]
+    filters = [active if scope == "active" else ~active] if scope != "all" else []
+    total = session.exec(select(func.count()).select_from(JobRow).where(*filters)).one()
+    if offset >= total:
+        return JobPage(items=[], total=total)
+    query = (
+        select(JobRow)
+        .where(*filters)
+        .order_by(JobRow.created_at.desc(), JobRow.id.desc())  # type: ignore[union-attr]
+        .offset(offset)
+        .limit(limit)
+    )
+    return JobPage(items=[Job.of(row) for row in session.exec(query).all()], total=total)
 
 
 @router.get("/api/jobs/{job_id}")
