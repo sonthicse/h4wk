@@ -3,7 +3,8 @@ import { cn } from '@/lib/utils'
 
 const tabs = [
   { to: '/settings/sources', label: 'Sources' },
-  { to: '/settings/jev', label: 'Jev' },
+  { to: '/settings/ai', label: 'AI Providers' },
+  { to: '/settings/jev', label: 'Jev key & usage' },
   { to: '/settings/watchlist', label: 'Watchlist' },
 ]
 

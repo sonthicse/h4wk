@@ -48,6 +48,22 @@ export function resumeSource(name: SourceName): Promise<SourceInfo> {
   return api(`${source(name)}/resume`, { method: 'POST' })
 }
 
+export type AISettings = Schemas['AISettings']
+export type AIProvider = Schemas['ProviderSettings']
+export type AITestResult = Schemas['AITestResult']
+
+export function getAISettings(): Promise<AISettings> {
+  return api('/api/settings/ai')
+}
+
+export function putAISettings(body: AISettings): Promise<AISettings> {
+  return api('/api/settings/ai', { method: 'PUT', body })
+}
+
+export function testAI(provider: AIProvider['provider']): Promise<AITestResult> {
+  return api(`/api/settings/ai/${encodeURIComponent(provider)}/test`, { method: 'POST' })
+}
+
 export type JevUsage = Schemas['JevUsage']
 export type JevUsagePeriod = JevUsage['period']
 export type JevTestResult = Schemas['JevTestResult']

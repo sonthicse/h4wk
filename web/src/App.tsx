@@ -12,6 +12,7 @@ import FindingsPage from '@/pages/FindingsPage'
 import LoginPage from '@/pages/LoginPage'
 import FindingReviewPage from '@/pages/FindingReviewPage'
 import ReviewQueuePage from '@/pages/ReviewQueuePage'
+import AIProvidersPage from '@/pages/settings/AIProvidersPage'
 import JevPage from '@/pages/settings/JevPage'
 import SettingsLayout from '@/pages/settings/SettingsLayout'
 import SourcesPage from '@/pages/settings/SourcesPage'
@@ -56,7 +57,7 @@ export default function App() {
                 <Route path="sources" element={<SourcesPage />} />
                 <Route path="jev" element={<JevPage />} />
                 <Route path="watchlist" element={<WatchlistSettingsPage />} />
-                <Route path="ai" element={<Navigate to="/settings/jev" replace />} />
+                <Route path="ai" element={<AIProvidersPage />} />
               </Route>
             </Route>
           </Route>
