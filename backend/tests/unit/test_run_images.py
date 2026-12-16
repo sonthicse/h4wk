@@ -71,16 +71,27 @@ def test_missing_corrupt_and_escape(client: TestClient, data_dir: Path, tmp_path
         run_images.prepare_run_images(
             run([item]), tmp_path, tmp_path, fingerprint, embedder=object()
         )
-    (tmp_path / "x.jpg").write_bytes(b"bad")
-    with pytest.raises(ValueError, match="image|Image"):
-        run_images.prepare_run_images(
-            run([item]), tmp_path, tmp_path, fingerprint, embedder=object()
-        )
+    for content in (b"bad", b""):
+        (tmp_path / "x.jpg").write_bytes(content)
+        with pytest.raises(ValueError, match="Invalid image") as error:
+            run_images.prepare_run_images(
+                run([item]), tmp_path, tmp_path, fingerprint, embedder=object()
+            )
+        assert str(tmp_path) not in str(error.value)
     root = tmp_path / "root"
     root.mkdir()
     (root / "x.jpg").symlink_to(data_dir / "outside")
     with pytest.raises(ValueError, match="path|Path"):
         run_images.prepare_run_images(run([item]), root, root, fingerprint, embedder=object())
+
+
+def test_invalid_snapshot_ref_without_frames(client: TestClient, data_dir: Path, tmp_path: Path):
+    client.post("/api/entities", json={"name": "A"})
+    client.post("/api/entities/e_01/refs/image", content=b"\x89PNG\r\n\x1a\ninvalid")
+    fingerprint = snapshot_entities()
+    with pytest.raises(ValueError, match="Invalid image") as error:
+        run_images.prepare_run_images(run([]), tmp_path, tmp_path, fingerprint, embedder=object())
+    assert str(data_dir) not in str(error.value)
 
 
 def test_no_images_or_refs_skip_matchers(
