@@ -99,19 +99,23 @@ def test_schedule_collection_id_is_stable_across_restart_and_changes_each_run(tm
 
     first = make_sync()
     first.add_channel("a", INTERVALS, 0)
-    first.run_due(lambda channel: [])
+    assert ids == []
 
     restarted = make_sync()
     restarted.run_due(lambda channel: [])
     assert ids == [
-        "monitor:a:new_videos:initial:1736294400.000000",
         "monitor:a:new_videos:1736294400.000000",
         "monitor:a:comments:1736294400.000000",
         "monitor:a:statistics:1736294400.000000",
     ]
-    assert len(set(ids)) == 4
-    assert source_channels == ["a", "a"]
+    assert len(set(ids)) == 3
+    assert source_channels == ["a"]
     assert dispatched == []
+
+    retried = make_sync()
+    retried.run_due(lambda channel: [])
+    assert len(ids) == 3
+    assert source_channels == ["a"]
 
     with engine.begin() as conn:
         conn.execute(
@@ -126,7 +130,7 @@ def test_schedule_collection_id_is_stable_across_restart_and_changes_each_run(tm
         "monitor:a:comments:1736294460.000000",
         "monitor:a:statistics:1736294460.000000",
     ]
-    assert len(source_channels) == 3
+    assert len(source_channels) == 2
 
 
 def test_source_failure_does_not_block_other_schedules(tmp_path):

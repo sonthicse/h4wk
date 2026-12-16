@@ -111,19 +111,8 @@ class MonitorSync:
                 ),
                 {"id": channel_id, "limit": initial_limit},
             )
-        list_videos = self.list_videos
-        if self.source_factory:
-            with self.engine.connect() as conn:
-                next_at = conn.execute(
-                    text(
-                        "SELECT next_at FROM monitor_schedules "
-                        "WHERE channel_id=:id AND kind='new_videos'"
-                    ),
-                    {"id": channel_id},
-                ).scalar_one()
-            collection_id = f"monitor:{channel_id}:new_videos:initial:{next_at:.6f}"
-            list_videos = self.source_factory(collection_id).list_videos
-        self._discover(channel_id, list_videos)
+        if not self.source_factory:
+            self._discover(channel_id)
 
     def archive(self, channel_id):
         with self.engine.begin() as conn:
