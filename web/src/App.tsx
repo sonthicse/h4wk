@@ -10,6 +10,7 @@ import DashboardPage from '@/pages/DashboardPage'
 import EntitiesPage from '@/pages/EntitiesPage'
 import FindingsPage from '@/pages/FindingsPage'
 import LoginPage from '@/pages/LoginPage'
+import JobsPage from '@/pages/JobsPage'
 import FindingReviewPage from '@/pages/FindingReviewPage'
 import ReviewQueuePage from '@/pages/ReviewQueuePage'
 import AIProvidersPage from '@/pages/settings/AIProvidersPage'
@@ -43,6 +44,7 @@ export default function App() {
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/alerts" element={<AlertsPage />} />
+              <Route path="/jobs" element={<JobsPage />} />
               <Route path="/collect" element={<CollectPage />} />
               <Route path="/findings" element={<FindingsPage />} />
               <Route path="/review" element={<ReviewQueuePage />} />
