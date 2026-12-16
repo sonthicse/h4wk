@@ -1,24 +1,27 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { getVideoCatalog } from '@/api/videos'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 const limit = 50
-const offset = (value: string | null) => {
+export const historyOffset = (value: string | null) => {
   const n = Number(value)
   return Number.isSafeInteger(n) && n >= 0 ? n : 0
 }
 
-export default function VideoHistory({ videoId }: { videoId: string }) {
-  const [params, setParams] = useSearchParams()
-  const captureOffset = offset(params.get('capture_offset'))
-  const runOffset = offset(params.get('run_offset'))
-  const catalog = useQuery({
+export function useVideoHistory(videoId: string, captureOffset: number, runOffset: number) {
+  return useQuery({
     queryKey: ['video-catalog', videoId, captureOffset, runOffset],
     queryFn: () => getVideoCatalog(videoId, captureOffset, runOffset),
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) => query?.queryKey[1] === videoId ? previous : undefined,
   })
+}
+
+export default function VideoHistory({ catalog }: { catalog: ReturnType<typeof useVideoHistory> }) {
+  const [params, setParams] = useSearchParams()
+  const captureOffset = historyOffset(params.get('capture_offset'))
+  const runOffset = historyOffset(params.get('run_offset'))
   const page = (key: string, value: number) => {
     const next = new URLSearchParams(params)
     if (value) next.set(key, String(value)); else next.delete(key)
