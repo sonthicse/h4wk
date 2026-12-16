@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from h4wk.alerts.query import AlertDashboard, dashboard_alerts
 from h4wk.analysis import jev_log
 from h4wk.collectors import quota
 from h4wk.collectors.providers import supadata
@@ -78,6 +79,11 @@ class Dashboard(BaseModel):
 
 def _day(capture: str) -> date:
     return datetime.strptime(capture, CAPTURE_TS_FORMAT).date()
+
+
+@router.get("/api/dashboard/alerts")
+def alert_dashboard() -> AlertDashboard:
+    return dashboard_alerts()
 
 
 @router.get("/api/dashboard")

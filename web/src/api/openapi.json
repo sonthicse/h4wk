@@ -2165,6 +2165,27 @@
         }
       }
     },
+    "/api/dashboard/alerts": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Alert Dashboard",
+        "operationId": "alert_dashboard_api_dashboard_alerts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertDashboard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/dashboard": {
       "get": {
         "tags": [
@@ -2917,6 +2938,25 @@
         ],
         "title": "Alert"
       },
+      "AlertDashboard": {
+        "properties": {
+          "pending": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Pending"
+          },
+          "by_severity": {
+            "$ref": "#/components/schemas/AlertSeverityCounts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pending",
+          "by_severity"
+        ],
+        "title": "AlertDashboard"
+      },
       "AlertPage": {
         "properties": {
           "items": {
@@ -2938,6 +2978,39 @@
           "total"
         ],
         "title": "AlertPage"
+      },
+      "AlertSeverityCounts": {
+        "properties": {
+          "low": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Low"
+          },
+          "medium": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Medium"
+          },
+          "high": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "High"
+          },
+          "critical": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Critical"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "low",
+          "medium",
+          "high",
+          "critical"
+        ],
+        "title": "AlertSeverityCounts"
       },
       "AlertSummary": {
         "properties": {

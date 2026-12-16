@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
+from h4wk.alerts.service import FindingInput, apply, decide, mark
 from h4wk.analysis.models import Finding
 from h4wk.collectors.providers import supadata
 from h4wk.core.db import finding_row, get_engine
@@ -25,6 +26,42 @@ def sample(client: TestClient, data_dir: Path) -> list[Finding]:
             s.add(finding_row(f))
         s.commit()
     return findings
+
+
+def test_alert_dashboard_auth(anon_client: TestClient) -> None:
+    assert anon_client.get("/api/dashboard/alerts").status_code == 401
+
+
+def test_alert_dashboard(client: TestClient) -> None:
+    path = "/api/dashboard/alerts"
+    assert client.get(path).json() == {
+        "pending": 0,
+        "by_severity": {"low": 0, "medium": 0, "high": 0, "critical": 0},
+    }
+
+    def finding(source: str, severity: str) -> FindingInput:
+        return FindingInput(
+            source_kind="comment",
+            source_id=source,
+            location="body",
+            content="text",
+            entity=None,
+            category="hate",
+            severity=severity,
+        )
+
+    apply("multiple", [finding("a", "low"), finding("b", "critical")], 0, True)
+    apply("reviewed", [finding("c", "high")], 0, True)
+    decide("reviewed", "confirmed", "user:test", "", 1)
+    fp = finding("d", "critical")
+    apply("fp", [fp], 0, True)
+    mark("fp", fp.key, True, 1)
+    apply("withdrawn", [finding("e", "critical")], 0, True)
+    apply("withdrawn", [], 1, True)
+    assert client.get(path).json() == {
+        "pending": 2,
+        "by_severity": {"low": 0, "medium": 0, "high": 1, "critical": 1},
+    }
 
 
 def test_dashboard_counts_match_index(client: TestClient, sample) -> None:

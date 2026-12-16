@@ -654,6 +654,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Alert Dashboard */
+        get: operations["alert_dashboard_api_dashboard_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dashboard": {
         parameters: {
             query?: never;
@@ -914,12 +931,29 @@ export interface components {
             /** Decisions */
             decisions: components["schemas"]["Decision"][];
         };
+        /** AlertDashboard */
+        AlertDashboard: {
+            /** Pending */
+            pending: number;
+            by_severity: components["schemas"]["AlertSeverityCounts"];
+        };
         /** AlertPage */
         AlertPage: {
             /** Items */
             items: components["schemas"]["AlertSummary"][];
             /** Total */
             total: number;
+        };
+        /** AlertSeverityCounts */
+        AlertSeverityCounts: {
+            /** Low */
+            low: number;
+            /** Medium */
+            medium: number;
+            /** High */
+            high: number;
+            /** Critical */
+            critical: number;
         };
         /** AlertSummary */
         AlertSummary: {
@@ -3617,6 +3651,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    alert_dashboard_api_dashboard_alerts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDashboard"];
                 };
             };
         };

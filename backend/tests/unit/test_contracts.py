@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from h4wk.alerts.query import AlertPage, AlertSummary
+from h4wk.alerts.query import AlertDashboard, AlertPage, AlertSummary
 from h4wk.alerts.service import FindingInput
 from h4wk.analysis.models import EntityHit, Finding, ReviewDecision
 from h4wk.api.alerts import DecisionBody, FindingBody
@@ -21,6 +21,23 @@ from h4wk.core.entities import EntitiesConfig, Entity
 from h4wk.evidence.models import Manifest
 from h4wk.media.run import RunEvidence
 from h4wk.media.timeline import Timeline
+
+
+def test_alert_dashboard_contract():
+    sample = {"pending": 0, "by_severity": {"low": 0, "medium": 1, "high": 0, "critical": 0}}
+    assert AlertDashboard.model_validate(sample)
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        AlertDashboard.model_validate({**sample, "extra": True})
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        AlertDashboard.model_validate(
+            {**sample, "by_severity": {**sample["by_severity"], "extra": 1}}
+        )
+    with pytest.raises(ValidationError, match="greater_than_equal"):
+        AlertDashboard.model_validate({**sample, "pending": -1})
+    with pytest.raises(ValidationError, match="greater_than_equal"):
+        AlertDashboard.model_validate(
+            {**sample, "by_severity": {**sample["by_severity"], "low": -1}}
+        )
 
 
 def test_job_page_contract():
