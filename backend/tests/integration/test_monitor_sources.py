@@ -46,7 +46,12 @@ def test_priority_quota_fallback_and_provenance(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     ("page", "expected"),
-    [({"items": []}, True), ({"items": [], "_comments_disabled": True}, False), ({}, False)],
+    [
+        ({"items": []}, True),
+        ({"items": [], "_comments_disabled": True}, False),
+        ({}, False),
+        ({"items": None}, False),
+    ],
 )
 def test_comments_completeness(tmp_path, monkeypatch, page, expected):
     source = YouTubeApiCollector()
@@ -54,6 +59,27 @@ def test_comments_completeness(tmp_path, monkeypatch, page, expected):
     result = source.fetch(Cap.COMMENTS, Target(TargetKind.VIDEO, "v"), tmp_path)
     assert result.normalized.comments == []
     assert result.comments_complete is expected
+
+
+def test_duplicate_replies_are_incomplete(tmp_path, monkeypatch):
+    source = YouTubeApiCollector()
+    reply = {"id": "r1", "snippet": {"parentId": "top", "textOriginal": "reply"}}
+    thread = {
+        "id": "top",
+        "snippet": {"topLevelComment": {"id": "top", "snippet": {}}, "totalReplyCount": 2},
+    }
+
+    def get(path, params, *args, **kwargs):
+        if path == "commentThreads":
+            return {"items": [thread]}
+        return {
+            "items": [reply],
+            **({"nextPageToken": "next"} if "pageToken" not in params else {}),
+        }
+
+    monkeypatch.setattr(source, "_get", get)
+    result = source.fetch(Cap.COMMENTS, Target(TargetKind.VIDEO, "v"), tmp_path)
+    assert result.comments_complete is False
 
 
 def test_apify_restart_reuses_run(data_dir, dotenv, monkeypatch, tmp_path):

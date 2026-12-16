@@ -319,14 +319,20 @@ class YouTubeApiCollector:
                 reply_pages[t["id"]] = rp
                 replies[t["id"]] = [c for p in rp for c in p.get("items") or []]
         self._comments_complete = all(
-            "items" in page and not page.get("_comments_disabled") for page in pages
+            isinstance(page.get("items"), list) and not page.get("_comments_disabled")
+            for page in pages
         ) and all(
-            "totalReplyCount" in t["snippet"]
-            and (
-                len(replies.get(t["id"], t.get("replies", {}).get("comments", [])))
-                >= t["snippet"]["totalReplyCount"]
+            isinstance(t["snippet"].get("totalReplyCount"), int)
+            and all(isinstance(page.get("items"), list) for page in reply_pages.get(t["id"], []))
+            and len(
+                {
+                    reply["id"]
+                    for reply in replies.get(t["id"], t.get("replies", {}).get("comments", []))
+                    if isinstance(reply.get("id"), str)
+                    and reply.get("snippet", {}).get("parentId") == t["id"]
+                }
             )
-            and all("items" in page for page in reply_pages.get(t["id"], []))
+            == t["snippet"]["totalReplyCount"]
             for t in threads
         )
         self._write_json(
