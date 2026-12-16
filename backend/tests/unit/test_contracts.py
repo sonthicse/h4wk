@@ -28,7 +28,7 @@ from h4wk.api.monitor import (
     MonitorSubscribers,
 )
 from h4wk.api.videos import CatalogCapture, CatalogDetail, CatalogPage, CatalogRun, CatalogVideo
-from h4wk.collectors.models import Cap, CollectLevel, Normalized
+from h4wk.collectors.models import Cap, CollectLevel, Normalized, Video
 from h4wk.core.ai_settings import DEFAULT, AISettings
 from h4wk.core.config import REPO_ROOT
 from h4wk.core.config_models import SourcesConfig, WatchlistConfig, load_toml
@@ -36,6 +36,22 @@ from h4wk.core.entities import EntitiesConfig, Entity
 from h4wk.evidence.models import Manifest
 from h4wk.media.run import RunEvidence
 from h4wk.media.timeline import Timeline
+
+
+def test_video_dislike_count_contract():
+    sample = {
+        "id": "v",
+        "channel_id": "c",
+        "title": "Title",
+        "dislike_count": 0,
+    }
+    assert Video.model_validate(sample).dislike_count == 0
+    with pytest.raises(ValidationError, match="greater_than_equal"):
+        Video.model_validate({**sample, "dislike_count": -1})
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        Video.model_validate(
+            {key: value for key, value in sample.items() if key != "dislike_count"} | {"extra": 1}
+        )
 
 
 def test_video_catalog_contract():

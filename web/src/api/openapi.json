@@ -6788,6 +6788,18 @@
             ],
             "title": "Comment Count"
           },
+          "dislike_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dislike Count"
+          },
           "availability": {
             "anyOf": [
               {

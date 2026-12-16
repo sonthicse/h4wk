@@ -48,7 +48,18 @@ def test_video(video_item: dict) -> None:
     assert v.tags == ["thử nghiệm", "h4wk"]
     assert v.published_at.utcoffset().total_seconds() == 7 * 3600
     assert (v.view_count, v.like_count, v.comment_count) == (12, 1, 3)
+    assert v.dislike_count == 0
     assert v.availability == "public" and v.is_live is False
+
+
+def test_video_dislike_count_missing_zero_and_value(video_item: dict) -> None:
+    item = copy.deepcopy(video_item)
+    del item["statistics"]["dislikeCount"]
+    assert y.video_from_api(item).dislike_count is None
+    item["statistics"]["dislikeCount"] = "0"
+    assert y.video_from_api(item).dislike_count == 0
+    item["statistics"]["dislikeCount"] = "7"
+    assert y.video_from_api(item).dislike_count == 7
 
 
 def test_video_live_and_missing_likes(video_item: dict) -> None:

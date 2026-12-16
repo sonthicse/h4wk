@@ -95,6 +95,7 @@ def video_from_api(item: dict[str, Any]) -> Video:
         view_count=_int(st.get("viewCount")),
         like_count=_int(st.get("likeCount")),
         comment_count=_int(st.get("commentCount")),
+        dislike_count=_int(st.get("dislikeCount")),
         availability=item.get("status", {}).get("privacyStatus"),
         is_live=sn.get("liveBroadcastContent") == "live",
     )

@@ -2183,6 +2183,8 @@ export interface components {
             like_count?: number | null;
             /** Comment Count */
             comment_count?: number | null;
+            /** Dislike Count */
+            dislike_count?: number | null;
             /** Availability */
             availability?: string | null;
             /**

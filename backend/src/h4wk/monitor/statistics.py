@@ -110,6 +110,7 @@ class MonitorStatistics:
             "view_count": video.view_count,
             "like_count": video.like_count,
             "comment_count": video.comment_count,
+            "dislike_count": video.dislike_count,
         }
         values.update(extra or {})
         self._save("video", video.id, values, source, observed_at)
