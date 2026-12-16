@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,7 +8,8 @@ from pydantic import Field, model_validator
 
 from h4wk.collectors.models import Normalized, Transcript
 from h4wk.core.types import BBox, CaptureTs, Contract, NonNegFloat, RelPath
-from h4wk.evidence.models import Manifest
+from h4wk.evidence.models import FileEntry, Manifest
+from h4wk.evidence.writer import sha256_file
 from h4wk.media import ocr, stt, transcripts
 from h4wk.media.enrich import enrich
 from h4wk.media.keyframes import Keyframe, extract_keyframes
@@ -147,5 +149,13 @@ def process_capture(capture_dir: Path, run_id: str, *, worker: stt.SttWorker) ->
         (out / "evidence.json").write_text(
             evidence.model_dump_json(by_alias=True, indent=2) + "\n", encoding="utf-8"
         )
+        files = {
+            str(path.relative_to(out)): FileEntry(
+                sha256=sha256_file(path), bytes=path.stat().st_size
+            ).model_dump()
+            for path in out.rglob("*")
+            if path.is_file()
+        }
+        (out / ".media-files.json").write_text(json.dumps(files, sort_keys=True), encoding="utf-8")
         out.rename(target)
     return target
