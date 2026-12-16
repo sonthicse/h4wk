@@ -56,6 +56,79 @@ def test_initial_discovery_retries_after_restart(tmp_path):
     assert dispatched == ["v1"]
 
 
+def test_schedule_collection_id_is_stable_across_restart_and_changes_each_run(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'collection-id.db'}")
+    dispatched = []
+    ids = []
+    source_channels = []
+    clock = [NOW]
+
+    class BoundSources:
+        def __init__(self, collection_id):
+            ids.append(collection_id)
+
+        def list_videos(self, channel):
+            source_channels.append(channel)
+            return []
+
+        def metadata(self, video_id):
+            raise AssertionError("no videos should need metadata")
+
+        def comments(self, video_id):
+            raise AssertionError("no videos should need comments")
+
+        def video_statistics(self, video_id):
+            raise AssertionError("no videos should need statistics")
+
+        def channel_statistics(self, channel_id):
+            return Channel(id=channel_id, title=""), "fake"
+
+    def make_sync():
+        return MonitorSync(
+            engine,
+            lambda: clock[0],
+            lambda channel: (_ for _ in ()).throw(AssertionError("unbound discovery")),
+            None,
+            None,
+            None,
+            lambda channel: (Channel(id=channel, title=""), "fake"),
+            lambda conn, channel, video: video,
+            dispatched.append,
+            source_factory=BoundSources,
+        )
+
+    first = make_sync()
+    first.add_channel("a", INTERVALS, 0)
+    first.run_due(lambda channel: [])
+
+    restarted = make_sync()
+    restarted.run_due(lambda channel: [])
+    assert ids == [
+        "monitor:a:new_videos:initial:1736294400.000000",
+        "monitor:a:new_videos:1736294400.000000",
+        "monitor:a:comments:1736294400.000000",
+        "monitor:a:statistics:1736294400.000000",
+    ]
+    assert len(set(ids)) == 4
+    assert source_channels == ["a", "a"]
+    assert dispatched == []
+
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE monitor_schedules SET next_at=:next WHERE channel_id='a'"),
+            {"next": (NOW + timedelta(seconds=60)).timestamp()},
+        )
+    clock[0] = NOW + timedelta(seconds=60)
+    next_run = make_sync()
+    next_run.run_due(lambda channel: [])
+    assert ids[-3:] == [
+        "monitor:a:new_videos:1736294460.000000",
+        "monitor:a:comments:1736294460.000000",
+        "monitor:a:statistics:1736294460.000000",
+    ]
+    assert len(source_channels) == 3
+
+
 def test_source_failure_does_not_block_other_schedules(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'failure.db'}")
     calls = []

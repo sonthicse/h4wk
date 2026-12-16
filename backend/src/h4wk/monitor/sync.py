@@ -25,11 +25,13 @@ class MonitorSync:
         channel_statistics,
         create_job,
         dispatch,
+        source_factory=None,
     ):
         self.engine, self.now = engine, now
         self.list_videos, self.metadata, self.fetch_comments = list_videos, metadata, comments
         self.video_statistics, self.channel_statistics = video_statistics, channel_statistics
         self.create_job, self.dispatch = create_job, dispatch
+        self.source_factory = source_factory
         self.schedule = MonitorSchedule(engine)
         self.comments = MonitorComments(engine)
         self.statistics = MonitorStatistics(engine)
@@ -50,8 +52,9 @@ class MonitorSync:
                 PRIMARY KEY(channel_id, video_id))""")
             )
 
-    def _discover(self, channel_id):
-        ids = list(dict.fromkeys(self.list_videos(channel_id)))
+    def _discover(self, channel_id, list_videos=None):
+        source = list_videos if list_videos is not None else self.list_videos
+        ids = list(dict.fromkeys(source(channel_id)))
         if any(not isinstance(item, str) or not item.strip() for item in ids):
             raise ValueError("Video IDs must be non-empty strings")
         jobs = []
@@ -108,7 +111,19 @@ class MonitorSync:
                 ),
                 {"id": channel_id, "limit": initial_limit},
             )
-        self._discover(channel_id)
+        list_videos = self.list_videos
+        if self.source_factory:
+            with self.engine.connect() as conn:
+                next_at = conn.execute(
+                    text(
+                        "SELECT next_at FROM monitor_schedules "
+                        "WHERE channel_id=:id AND kind='new_videos'"
+                    ),
+                    {"id": channel_id},
+                ).scalar_one()
+            collection_id = f"monitor:{channel_id}:new_videos:initial:{next_at:.6f}"
+            list_videos = self.source_factory(collection_id).list_videos
+        self._discover(channel_id, list_videos)
 
     def archive(self, channel_id):
         with self.engine.begin() as conn:
@@ -142,11 +157,24 @@ class MonitorSync:
         errors = []
         while claim := self.schedule.claim(cutoff):
             try:
+                list_videos = self.list_videos
+                collect_metadata = self.metadata
+                fetch_comments = self.fetch_comments
+                video_statistics = self.video_statistics
+                channel_statistics = self.channel_statistics
+                if self.source_factory:
+                    collection_id = f"monitor:{claim.channel_id}:{claim.kind}:{claim.next_at:.6f}"
+                    sources = self.source_factory(collection_id)
+                    list_videos = sources.list_videos
+                    collect_metadata = sources.metadata
+                    fetch_comments = sources.comments
+                    video_statistics = sources.video_statistics
+                    channel_statistics = sources.channel_statistics
                 if claim.kind == "new_videos":
-                    self._discover(claim.channel_id)
+                    self._discover(claim.channel_id, list_videos)
                 else:
                     if claim.kind == "statistics":
-                        channel, source = self.channel_statistics(claim.channel_id)
+                        channel, source = channel_statistics(claim.channel_id)
                         if channel.id != claim.channel_id:
                             raise ValueError("Channel ID mismatch")
                         self.statistics.save_channel(channel, source, self.now())
@@ -154,19 +182,22 @@ class MonitorSync:
                         if video.channel_id != claim.channel_id:
                             raise ValueError("Video channel mismatch")
                         if video.published_at is None:
-                            metadata, _source = self.metadata(video.id)
-                            if metadata.id != video.id or metadata.channel_id != claim.channel_id:
+                            video_metadata, _source = collect_metadata(video.id)
+                            if (
+                                video_metadata.id != video.id
+                                or video_metadata.channel_id != claim.channel_id
+                            ):
                                 raise ValueError("Video metadata mismatch")
-                            video = metadata
+                            video = video_metadata
                         if not sync_video_due(video.published_at, self.now()):
                             continue
                         if claim.kind == "comments":
-                            for page in self.fetch_comments(video.id):
+                            for page in fetch_comments(video.id):
                                 if page.video_id != video.id:
                                     raise ValueError("Comment video mismatch")
                                 self.comments.ingest(page, self.now())
                         else:
-                            result, source = self.video_statistics(video.id)
+                            result, source = video_statistics(video.id)
                             if result.id != video.id or result.channel_id != claim.channel_id:
                                 raise ValueError("Video statistics mismatch")
                             result = result.model_copy(update={"published_at": video.published_at})

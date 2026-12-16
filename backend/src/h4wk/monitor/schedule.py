@@ -29,6 +29,7 @@ class Claim:
     channel_id: str
     kind: str
     token: str
+    next_at: float
 
 
 class MonitorSchedule:
@@ -89,11 +90,11 @@ class MonitorSchedule:
                         WHEN 'new_videos' THEN 0 WHEN 'comments' THEN 1 ELSE 2 END
                     LIMIT 1
                 ) AND active = 1 AND claim_token IS NULL
-                RETURNING channel_id, kind
+                RETURNING channel_id, kind, next_at
             """),
                 {"token": token, "now": timestamp},
             ).first()
-        return Claim(row[0], row[1], token) if row else None
+        return Claim(row[0], row[1], token, row[2]) if row else None
 
     def complete(self, claim: Claim, finished_at: datetime) -> bool:
         with self.engine.begin() as conn:
