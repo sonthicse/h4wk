@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy import Connection, Engine, text
 
 from h4wk.alerts.service import ensure_schema, version_in
-from h4wk.collectors.models import Normalized
+from h4wk.collectors.models import Comment, Normalized
 from h4wk.evidence.models import Manifest
 from h4wk.evidence.verify import FileStatus, verify
 from h4wk.evidence.writer import sha256_file
@@ -122,12 +122,53 @@ class RunCatalog:
     def _comments(self, conn: Connection, video: str) -> str:
         rows = conn.execute(
             text(
-                "SELECT comment_id, version, observed FROM monitor_comments "
+                "SELECT comment_id, version, observed, parent_id FROM monitor_comments "
                 "WHERE video_id=:video ORDER BY comment_id"
             ),
             {"video": video},
         ).all()
         return json.dumps([list(row) for row in rows], separators=(",", ":"))
+
+    def run_comments(self, run_id: str) -> list[Comment]:
+        with self.engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT r.video_id, r.comments, c.path, c.manifest_hash FROM catalog_runs r "
+                    "JOIN catalog_captures c ON c.video_id=r.video_id AND c.capture=r.capture "
+                    "WHERE r.id=:id"
+                ),
+                {"id": run_id},
+            ).first()
+            if row is None:
+                raise ValueError("Unknown run")
+            path = self.root / row.path
+            try:
+                if sha256_file(path / "manifest.json") != row.manifest_hash or any(
+                    item.status != FileStatus.OK for item in verify(path)
+                ):
+                    raise ValueError("Invalid capture files")
+                data = Normalized.model_validate_json((path / "normalized.json").read_bytes())
+            except OSError as exc:
+                raise ValueError("Invalid capture files") from exc
+            result = {comment.id: comment for comment in data.comments}
+            for entry in json.loads(row.comments):
+                if len(entry) != 4:
+                    raise ValueError("Missing comment snapshot parent")
+                comment_id, version, _observed, parent = entry
+                content = conn.execute(
+                    text(
+                        "SELECT content FROM monitor_comment_versions WHERE video_id=:video "
+                        "AND comment_id=:id AND version=:version"
+                    ),
+                    {"video": row.video_id, "id": comment_id, "version": version},
+                ).scalar_one_or_none()
+                if content is None:
+                    raise ValueError("Missing comment version")
+                base = result.get(comment_id)
+                result[comment_id] = (base or Comment(id=comment_id, text=content)).model_copy(
+                    update={"text": content, "parent_id": parent}
+                )
+            return list(result.values())
 
     def start_run(
         self,
@@ -285,7 +326,12 @@ class RunCatalog:
             if (
                 current != expected_version
                 or current != row["base_version"]
-                or self._comments(conn, video) != row["comments"]
+                or (
+                    [entry[:3] for entry in json.loads(self._comments(conn, video))]
+                    if any(len(entry) == 3 for entry in json.loads(row["comments"]))
+                    else json.loads(self._comments(conn, video))
+                )
+                != json.loads(row["comments"])
                 or version_in(conn, video) != row["alert_version"]
             ):
                 raise Changed(video)

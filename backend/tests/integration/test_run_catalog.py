@@ -174,6 +174,65 @@ def test_competing_runs_rollback_and_discard(catalog):
     assert len(store.list_videos(limit=10, offset=0)) == 1
 
 
+def test_run_comments_freezes_content_and_parent(catalog):
+    store, comments, now = catalog
+    comments.ingest(
+        CommentPage(
+            "v1",
+            "test",
+            "all",
+            True,
+            [
+                Comment(id="parent", text="parent"),
+                Comment(id="reply", parent_id="parent", text="old"),
+            ],
+        ),
+        now,
+    )
+    start(store, "r_comments")
+    comments.ingest(
+        CommentPage(
+            "v1",
+            "test",
+            "all",
+            True,
+            [
+                Comment(id="parent", text="parent"),
+                Comment(id="reply", parent_id=None, text="new"),
+            ],
+        ),
+        now + timedelta(seconds=1),
+    )
+    result = {comment.id: comment for comment in store.run_comments("r_comments")}
+    assert result["reply"].text == "old"
+    assert result["reply"].parent_id == "parent"
+    assert result["parent"].text == "parent"
+    with store.engine.begin() as conn:
+        conn.execute(
+            text("DELETE FROM monitor_comment_versions WHERE comment_id='reply' AND version=1")
+        )
+    with pytest.raises(ValueError, match="version"):
+        store.run_comments("r_comments")
+
+
+def test_snapshot_unobserved_and_like_only(catalog):
+    store, comments, now = catalog
+
+    def page(items):
+        return CommentPage("v1", "test", "all", True, items)
+
+    comments.ingest(page([Comment(id="c", text="old")]), now)
+    comments.ingest(page([Comment(id="c", text="new")]), now + timedelta(seconds=1))
+    comments.ingest(page([]), now + timedelta(seconds=2))
+    start(store, "r_unobserved")
+    assert store.run_comments("r_unobserved")[0].text == "new"
+    comments.ingest(page([Comment(id="c", text="new", like_count=1)]), now + timedelta(seconds=3))
+    start(store, "r_likes")
+    finish(store, "r_likes")
+    comments.ingest(page([Comment(id="c", text="new", like_count=2)]), now + timedelta(seconds=4))
+    store.apply_run("r_likes", 0, lambda conn, video, version, *, complete: None)
+
+
 def test_comment_changed_before_analysis_blocks_apply_and_partial(catalog):
     store, comments, now = catalog
     comments.ingest(CommentPage("v1", "test", "all", True, [Comment(id="c1", text="old")]), now)
