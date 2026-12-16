@@ -75,12 +75,17 @@ def load() -> AISettings:
 
 
 def save(value: AISettings) -> None:
+    stmt = insert(AISettingsRow).values(id=1, data=value.model_dump_json())
     with Session(get_engine()) as session:
-        session.add(AISettingsRow(id=1, data=value.model_dump_json()))
+        session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[AISettingsRow.id], set_={"data": stmt.excluded.data}
+            )
+        )
         session.commit()
 
 
-def providers() -> list[adapter.Provider]:
+def providers(settings: AISettings | None = None) -> list[adapter.Provider]:
     with Session(get_engine()) as session:
         pauses = {name: session.get(AICooldownRow, name) for name in ("onejev", "jev")}
         now = datetime.now(UTC)
@@ -90,7 +95,7 @@ def providers() -> list[adapter.Provider]:
                 paused=bool(pauses[p.provider] and as_aware(pauses[p.provider].paused_until) > now),
                 secret=secrets.get("TYPESAFE_API_KEY") if p.provider == "jev" else None,
             )
-            for p in load().providers
+            for p in (settings if settings is not None else load()).providers
         ]
 
 

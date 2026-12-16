@@ -63,6 +63,7 @@ class JobRow(SQLModel, table=True):
     progress: int = 0
     capture: str | None = None
     run_id: str | None = None
+    ai_config: str | None = None
     error: str | None = None
     created_at: datetime
     updated_at: datetime

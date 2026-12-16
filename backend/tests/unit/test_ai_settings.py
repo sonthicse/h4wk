@@ -1,9 +1,14 @@
+from datetime import UTC, datetime
+from pathlib import Path
+
 import httpx2
 import pytest
+from sqlalchemy import text
 from sqlmodel import Session
 
 from h4wk.analysis import providers as adapter
 from h4wk.core import ai_settings
+from h4wk.core.ai_settings import AISettings
 
 
 def test_roundtrip_and_validation(client, data_dir):
@@ -46,9 +51,57 @@ def test_auth_and_provider_test(client, anon_client, monkeypatch, dotenv):
     assert response.json()["text"]["ok"] and response.json()["image"]["ok"]
     assert len(requests) == 2 and all(r.url.host == "api.typesafe.ai" for r in requests)
     assert "secret-example-value" not in response.text
-    from pathlib import Path
-
     assert b"secret-example-value" not in Path(ai_settings.get_engine().url.database).read_bytes()
+
+
+def test_job_settings_snapshot_keeps_model_priority_endpoint_and_secret_out(data_dir, dotenv):
+    from h4wk.core.db import JobRow, get_engine
+
+    current = AISettings.model_validate(ai_settings.load().model_dump())
+    current.providers[0].enabled = True
+    current.providers[0].model = "before-model"
+    current.providers[0].endpoint = "http://127.0.0.1:8001"
+    current.providers[1].enabled = True
+    current.providers[1].model = "before-jev"
+    ai_settings.save(current)
+
+    job = JobRow(
+        id="j_test",
+        target="url",
+        video_id="video",
+        level="full",
+        trigger="manual",
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
+        ai_config=current.model_dump_json(),
+    )
+    current.providers[0].model = "after-model"
+    current.providers[0].endpoint = "http://127.0.0.1:9000"
+    current.providers[1].model = "after-jev"
+    ai_settings.save(current)
+    dotenv["TYPESAFE_API_KEY"] = "snapshot-test-secret"
+    ai_settings.update_cooldowns(
+        [{"provider": "onejev", "paused_until": "2099-01-01T00:00:00+00:00"}]
+    )
+
+    providers = ai_settings.providers(AISettings.model_validate_json(job.ai_config))
+    assert [p.model for p in providers] == ["before-model", "before-jev"]
+    assert providers[0].endpoint == "http://127.0.0.1:8001"
+    assert providers[0].enabled and providers[1].enabled
+    assert providers[1].secret == "snapshot-test-secret"
+    assert providers[0].paused and not providers[1].paused
+    assert "snapshot-test-secret" not in job.ai_config
+    with Session(get_engine()) as session:
+        session.add(job)
+        session.commit()
+        row = session.get(JobRow, "j_test")
+        assert row is not None and row.ai_config == job.ai_config
+    with get_engine().connect() as connection:
+        blobs = connection.execute(
+            text("SELECT ai_config FROM jobs WHERE id='j_test'")
+        ).scalar_one()
+    assert "snapshot-test-secret" not in blobs
+    assert Path(get_engine().url.database).is_file()
 
 
 def test_cooldown(data_dir):
