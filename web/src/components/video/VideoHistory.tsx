@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { ApiError } from '@/api/client'
-import { applyCatalogRun, discardCatalogRun, getCatalogRun, getVideoCatalog, runImageUrl, runMediaUrl } from '@/api/videos'
+import { getJob } from '@/api/jobs'
+import { applyCatalogRun, discardCatalogRun, getCatalogRun, getVideoCatalog, reanalyzeCapture, runImageUrl, runMediaUrl } from '@/api/videos'
 import { formatTime } from '@/lib/findings'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -109,6 +110,38 @@ function RunDetail({ videoId, runId }: { videoId: string; runId: string }) {
   </div>
 }
 
+function CaptureReanalyze({ videoId, capture, disabled }: { videoId: string; capture: string; disabled: boolean }) {
+  const client = useQueryClient()
+  const request = useMutation({
+    mutationFn: () => reanalyzeCapture(videoId, capture),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['jobs-page'] }),
+  })
+  const jobId = request.data?.id
+  const job = useQuery({
+    queryKey: ['job', jobId],
+    enabled: !!jobId,
+    queryFn: async () => {
+      const value = await getJob(jobId!)
+      if (value.status === 'done') void client.invalidateQueries({ queryKey: ['video-catalog', videoId] })
+      return value
+    },
+    refetchInterval: ({ state }) => state.data?.status === 'done' || state.data?.status === 'failed' ? false : 3000,
+  })
+  const state = job.data?.status
+  return <div className="space-y-1">
+    <Button type="button" size="sm" variant="outline" disabled={disabled || request.isPending || (!!jobId && !job.isError && state !== 'done' && state !== 'failed')} onClick={() => request.mutate()}>Reanalyze saved capture</Button>
+    {request.isPending && <p role="status">Submitting reanalysis…</p>}
+    {request.isError && <p role="alert" className="text-destructive">{request.error.message}</p>}
+    {request.isSuccess && <p className="text-sm">
+      <Link className="underline" to={`/jobs?${new URLSearchParams({ scope: 'all', selected: request.data.id })}`}>View reanalysis job</Link>
+      {state && ` · ${state}`}
+    </p>}
+    {job.isError && <p role="alert" className="text-destructive">Could not refresh the job. Check Jobs for its status.</p>}
+    {state === 'failed' && <p role="alert" className="text-destructive">{job.data?.error || 'Reanalysis failed.'}</p>}
+    {state === 'done' && <p role="status">Reanalysis complete. Open the new draft under Runs.</p>}
+  </div>
+}
+
 export default function VideoHistory({ catalog }: { catalog: ReturnType<typeof useVideoHistory> }) {
   const [params, setParams] = useSearchParams()
   const captureOffset = historyOffset(params.get('capture_offset'))
@@ -134,7 +167,10 @@ export default function VideoHistory({ catalog }: { catalog: ReturnType<typeof u
         {catalog.isFetching && <p className="text-sm text-muted-foreground">Refreshing history…</p>}
         <section className="space-y-2"><h3 className="font-semibold">Captures</h3>
           {catalog.data.captures.length === 0 && <p className="text-sm">No captures on this page.</p>}
-          <ul className="space-y-1">{catalog.data.captures.map(({ capture }) => <li key={capture} className="break-all text-sm">{capture}</li>)}</ul>
+          <ul className="space-y-2">{catalog.data.captures.map(({ capture }) => <li key={capture} className="flex flex-wrap items-start justify-between gap-2 text-sm">
+            <span className="break-all">{capture}</span>
+            <CaptureReanalyze key={`${catalog.data!.video.id}:${capture}`} videoId={catalog.data!.video.id} capture={capture} disabled={catalog.isPlaceholderData} />
+          </li>)}</ul>
           <div className="flex gap-2"><Button size="sm" variant="outline" disabled={!captureOffset || catalog.isPlaceholderData} onClick={() => page('capture_offset', Math.max(0, captureOffset - limit))}>Previous captures</Button><Button size="sm" variant="outline" disabled={catalog.data.captures.length < limit || catalog.isPlaceholderData} onClick={() => page('capture_offset', captureOffset + limit)}>Next captures</Button></div>
         </section>
         <section className="space-y-2"><h3 className="font-semibold">Runs</h3>

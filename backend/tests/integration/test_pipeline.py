@@ -68,6 +68,45 @@ def test_collect_analyzes_v2(client, data_dir, fake_source, monkeypatch, ai_fail
     evidence_ids.update(f"comment:{comment.id}" for comment in view.comments)
     assert all(set(finding.evidence_ids) <= evidence_ids for finding in view.analysis.findings)
 
+    video_id = job["video_id"]
+    base = f"/api/video-catalog/{video_id}"
+    assert (
+        client.post(f"{base}/runs/{job['run_id']}/apply", json={"expected_version": 0}).status_code
+        == 204
+    )
+
+    def no_collect(*_args, **_kwargs):
+        pytest.fail("Reanalyze không được khởi tạo bộ thu video")
+
+    from h4wk.collectors.orchestrator import Orchestrator
+
+    monkeypatch.setattr(Orchestrator, "from_config", no_collect)
+    response = client.post(f"{base}/captures/{job['capture']}/reanalyze")
+    assert response.status_code == 202, response.text
+    fresh = client.get(f"/api/jobs/{response.json()['id']}").json()
+    assert fresh["status"] == "done", fresh["error"]
+    assert fresh["run_id"] != job["run_id"] and fresh["capture"] == job["capture"]
+    assert catalog.get_video(video_id)["current_run_id"] == job["run_id"]
+    assert catalog.get_run(video_id, fresh["run_id"])["status"] == "draft"
+    assert read_run_evidence(catalog, video_id, fresh["run_id"]).analysis.findings
+    assert [path.name for path in captures.iterdir() if path.is_dir()] == [job["capture"]]
+    assert client.post(f"{base}/captures/20000101T000000/reanalyze").status_code == 404
+
+    def unavailable(*_args, **_kwargs):
+        raise providers.ProviderFailure([])
+
+    monkeypatch.setattr(providers, "ask", unavailable)
+    response = client.post(f"{base}/captures/{job['capture']}/reanalyze")
+    assert response.status_code == 202, response.text
+    failed = client.get(f"/api/jobs/{response.json()['id']}").json()
+    assert failed["status"] == "failed"
+    assert catalog.get_run(video_id, failed["run_id"])["status"] == "failed"
+    assert catalog.get_video(video_id)["current_run_id"] == job["run_id"]
+    assert [path.name for path in captures.iterdir() if path.is_dir()] == [job["capture"]]
+    settings.providers[0].enabled = False
+    ai_settings.save(settings)
+    assert client.post(f"{base}/captures/{job['capture']}/reanalyze").status_code == 409
+
 
 def test_full_flow_ends_with_findings(
     client: TestClient, data_dir: Path, fake_source: dict

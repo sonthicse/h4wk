@@ -69,6 +69,7 @@ def create_job(
     collection_id: str | None = None,
     operation: str | None = None,
     capture: str | None = None,
+    ai_config: str | None = None,
 ) -> JobRow:
     engine = get_engine()
     if collection_id:
@@ -80,6 +81,7 @@ def create_job(
                 assert job is not None
                 return job
     now = _now()
+    v2_reanalyze = operation == "reanalyze" and ai_config is not None
     job = JobRow(
         id=f"j_{new_ulid()}",
         target=target,
@@ -89,8 +91,13 @@ def create_job(
         trigger=trigger,
         operation=operation or ("recollect" if force else "collect"),
         capture=capture,
-        step="analyze" if operation in ("analyze", "reanalyze") else None,
-        progress=70 if operation in ("analyze", "reanalyze") else 0,
+        ai_config=ai_config,
+        step="media"
+        if v2_reanalyze
+        else "analyze"
+        if operation in ("analyze", "reanalyze")
+        else None,
+        progress=40 if v2_reanalyze else 70 if operation in ("analyze", "reanalyze") else 0,
         created_at=now,
         updated_at=now,
     )
@@ -384,7 +391,7 @@ def _faces(job, cap_dir, out, frames, thumbnails, timeline):
 
 
 @huey_gpu.task()
-@_stage("media", 45, ("collect", "recollect"))
+@_stage("media", 45, ("collect", "recollect", "reanalyze"))
 def media(job_id: str):
     with Session(get_engine()) as session:
         job = session.get(JobRow, job_id)
@@ -418,7 +425,9 @@ def media(job_id: str):
                 worker=_stt_worker,
             )
             _update(job_id, status="queued", step="analyze", progress=70)
-            return analyze
+            return reanalyze if job.operation == "reanalyze" else analyze
+        if job.operation == "reanalyze":
+            raise ValueError("Reanalyze v2 requires an enabled AI provider")
         out = _video_dir(job) / "derived" / str(job.capture)
         out.mkdir(parents=True, exist_ok=True)
         data = Normalized.model_validate_json((cap_dir / "normalized.json").read_bytes())

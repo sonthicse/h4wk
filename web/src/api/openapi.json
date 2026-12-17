@@ -2313,6 +2313,64 @@
         }
       }
     },
+    "/api/video-catalog/{video_id}/captures/{capture}/reanalyze": {
+      "post": {
+        "tags": [
+          "video-catalog"
+        ],
+        "summary": "Reanalyze Catalog Capture",
+        "operationId": "reanalyze_catalog_capture_api_video_catalog__video_id__captures__capture__reanalyze_post",
+        "parameters": [
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          },
+          {
+            "name": "capture",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{8}T\\d{6}$",
+              "title": "Capture"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Capture not found"
+          },
+          "409": {
+            "description": "Capture or AI unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/videos/{video_id}/captures/{capture}": {
       "get": {
         "tags": [

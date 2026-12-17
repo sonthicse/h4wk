@@ -10,8 +10,9 @@ from pydantic import BaseModel, ValidationError
 from h4wk.alerts import service as alerts
 from h4wk.analysis.models import AnalysisFinding
 from h4wk.api.alerts import ActorDep
+from h4wk.api.jobs import Job
 from h4wk.collectors.models import Cap, Channel, Comment, Normalized, Transcript, Video
-from h4wk.core import audit
+from h4wk.core import ai_settings, audit
 from h4wk.core.config import data_dir
 from h4wk.core.db import get_engine
 from h4wk.core.types import CaptureTs, Contract, NonNegInt, VnDatetime
@@ -19,6 +20,7 @@ from h4wk.evidence.catalog import Changed, RunCatalog
 from h4wk.evidence.models import FileEntry, Manifest
 from h4wk.evidence.run_view import read_run_evidence
 from h4wk.evidence.writer import list_captures, sha256_file
+from h4wk.jobs import pipeline
 from h4wk.jobs.pipeline import latest_findings
 from h4wk.jobs.run_result import apply_result, discard_result
 from h4wk.media.run import RunEvidence
@@ -285,6 +287,44 @@ def discard_catalog_run(video_id: str, run_id: str, actor: ActorDep) -> None:
     except ValueError:
         raise HTTPException(status.HTTP_409_CONFLICT, "Run cannot be discarded") from None
     audit.log(actor, "run.discard", run_id, {"video_id": video_id})
+
+
+@catalog_router.post(
+    "/{video_id}/captures/{capture}/reanalyze",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        404: {"description": "Capture not found"},
+        409: {"description": "Capture or AI unavailable"},
+    },
+)
+def reanalyze_catalog_capture(video_id: str, capture: CaptureTs, actor: ActorDep) -> Job:
+    if not _VIDEO_ID.fullmatch(video_id):
+        raise _not_found("video")
+    catalog = RunCatalog(get_engine(), data_dir())
+    try:
+        catalog.read_capture(video_id, capture)
+        manifest_path = catalog.root / "videos" / video_id / "captures" / capture / "manifest.json"
+        manifest = Manifest.model_validate_json(manifest_path.read_bytes())
+    except (OSError, ValueError) as exc:
+        if str(exc) == "Unknown capture":
+            raise _not_found("capture") from None
+        raise HTTPException(status.HTTP_409_CONFLICT, "Saved capture is unavailable") from None
+    settings = ai_settings.load()
+    if not any(provider.enabled for provider in settings.providers):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Enable an AI provider before reanalyzing")
+    job = pipeline.create_job(
+        manifest.source_url,
+        video_id,
+        manifest.level,
+        False,
+        actor,
+        operation="reanalyze",
+        capture=capture,
+        ai_config=settings.model_dump_json(),
+    )
+    audit.log(actor, "job.reanalyze", job.id, {"video_id": video_id, "capture": capture})
+    pipeline.media(job.id)
+    return Job.of(job)
 
 
 _VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")

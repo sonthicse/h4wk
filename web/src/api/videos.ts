@@ -38,6 +38,10 @@ export function getVideoCatalog(id: string, captureOffset: number, runOffset: nu
   return orNull(api(`/api/video-catalog/${encodeURIComponent(id)}?${params}`))
 }
 
+export function reanalyzeCapture(videoId: string, capture: string): Promise<Schemas['Job']> {
+  return api(`/api/video-catalog/${encodeURIComponent(videoId)}/captures/${encodeURIComponent(capture)}/reanalyze`, { method: 'POST' })
+}
+
 const catalogRunUrl = (videoId: string, runId: string) =>
   `/api/video-catalog/${encodeURIComponent(videoId)}/runs/${encodeURIComponent(runId)}`
 
