@@ -33,6 +33,11 @@ export function listVideos(): Promise<VideoSummary[]> {
   return api('/api/videos?latest_only=true')
 }
 
+export function getVideoCatalog(id: string, captureOffset: number, runOffset: number): Promise<Schemas['CatalogDetail'] | null> {
+  const params = new URLSearchParams({ capture_offset: String(captureOffset), run_offset: String(runOffset), limit: '50' })
+  return orNull(api(`/api/video-catalog/${encodeURIComponent(id)}?${params}`))
+}
+
 export function getVideo(id: string): Promise<VideoDetail | null> {
   return orNull(api(vid(id)))
 }
