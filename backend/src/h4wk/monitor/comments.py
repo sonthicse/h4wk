@@ -28,6 +28,8 @@ class CommentClaim:
     version: int
     text: str
     token: str
+    parent_id: str | None = None
+    parent_text: str | None = None
 
 
 class MonitorComments:
@@ -190,12 +192,25 @@ class MonitorComments:
             ).first()
             if row is None:
                 return None
-            content = conn.execute(
-                text("""SELECT content FROM monitor_comment_versions
-                WHERE video_id=:video AND comment_id=:id AND version=:version"""),
+            evidence = conn.execute(
+                text("""SELECT v.content, c.parent_id, pv.content AS parent_text
+                FROM monitor_comment_versions v JOIN monitor_comments c USING (video_id, comment_id)
+                LEFT JOIN monitor_comments p ON p.video_id=c.video_id AND p.comment_id=c.parent_id
+                LEFT JOIN monitor_comment_versions pv
+                    ON pv.video_id=p.video_id AND pv.comment_id=p.comment_id
+                    AND pv.version=p.version
+                WHERE v.video_id=:video AND v.comment_id=:id AND v.version=:version"""),
                 {"video": row.video_id, "id": row.comment_id, "version": row.version},
-            ).scalar_one()
-            return CommentClaim(row.video_id, row.comment_id, row.version, content, token)
+            ).one()
+            return CommentClaim(
+                row.video_id,
+                row.comment_id,
+                row.version,
+                evidence.content,
+                token,
+                evidence.parent_id,
+                evidence.parent_text,
+            )
 
     def ack(self, claim: CommentClaim, *, conn: Connection | None = None) -> bool:
         """Cho phép xác nhận cùng giao dịch với kết quả phân tích."""

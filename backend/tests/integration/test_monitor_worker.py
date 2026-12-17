@@ -8,7 +8,7 @@ from h4wk.core.types import VN_TZ
 from h4wk.evidence.catalog import RunCatalog
 from h4wk.evidence.models import Trigger
 from h4wk.evidence.writer import CaptureWriter
-from h4wk.monitor.comments import CommentPage
+from h4wk.monitor.comments import CommentPage, MonitorComments
 from h4wk.monitor.schedule import KINDS, MonitorSchedule
 from h4wk.monitor.sync import register_channel
 
@@ -96,3 +96,51 @@ def test_periodic_monitor_recovers_claim_and_dispatches_once(data_dir, monkeypat
             ).scalar_one()
             == 0
         )
+
+
+def test_periodic_comment_ai_recovers_and_retries_without_losing_findings(data_dir, monkeypatch):
+    from h4wk.alerts import service
+    from h4wk.analysis import providers
+    from h4wk.core import ai_settings
+    from h4wk.monitor import tasks
+
+    now = datetime(2026, 12, 17, tzinfo=VN_TZ)
+    store = MonitorComments(get_engine())
+    video = "h4wkDemo001"
+    parent = Comment(id="p", text="Bình luận cha")
+    reply = Comment(id="r", text="Bản đầu", parent_id=parent.id)
+    store.ingest(CommentPage(video, "fixture", "all", False, [parent, reply]), now)
+    with store.engine.begin() as conn:
+        conn.execute(text("UPDATE monitor_comment_queue SET claim_token='interrupted'"))
+    monkeypatch.setattr(ai_settings, "providers", lambda: [providers.Provider("onejev", "test")])
+    seen = []
+
+    def fake(_providers, state, questions, **kwargs):
+        comment = state["evidence"][0]
+        if "suspect_0" in questions:
+            seen.append(comment["id"])
+        if comment["id"] == "comment:r":
+            assert state["evidence"][1]["text"] == parent.text
+        if comment["text"] == "Bản sửa" and seen.count("comment:r") == 2:
+            raise providers.ProviderFailure([])
+        answers = {
+            name: {"choice": "high"}
+            if spec["type"] == "choice"
+            else {"noul": int(comment["text"] == "Bản đầu" and name in {"suspect_0", "pair_0"})}
+            for name, spec in questions.items()
+        }
+        return providers.Result({"answers": answers}, "onejev", "test", [])
+
+    monkeypatch.setattr(providers, "ask", fake)
+    assert any(task.name == "analyze_comments" for task in tasks.huey.read_periodic(now))
+    tasks.analyze_comments.call_local()
+    assert seen == ["comment:p", "comment:r"]
+    before = service.detail(video)
+    assert [f.finding.source_id for f in before.findings] == [reply.id]
+    edited = reply.model_copy(update={"text": "Bản sửa"})
+    store.ingest(CommentPage(video, "fixture", "all", False, [edited]), now + timedelta(seconds=1))
+    tasks.analyze_comments.call_local()
+    assert service.detail(video) == before
+    tasks.analyze_comments.call_local()
+    assert not service.detail(video).findings
+    assert store.claim() is None
