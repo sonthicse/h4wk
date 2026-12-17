@@ -74,6 +74,43 @@ def test_monitor_read_api(client: TestClient):
     assert client.post("/api/monitor/channels/missing/archive").status_code == 404
 
 
+def test_change_schedule_interval_preserves_current_claim_and_other_schedules(client):
+    engine = get_engine()
+    schedule = MonitorSchedule(engine)
+    MonitorStatistics(engine)
+    now = datetime(2026, 12, 16, 12, tzinfo=timezone(timedelta(hours=7)))
+    with engine.begin() as conn:
+        conn.execute(
+            text("CREATE TABLE monitor_channels (channel_id TEXT PRIMARY KEY, active INTEGER)")
+        )
+        conn.execute(text("INSERT INTO monitor_channels VALUES ('a', 1)"))
+    schedule.configure("a", dict.fromkeys(KINDS, 60), now)
+    claim = schedule.claim(now)
+    assert claim and claim.kind == "new_videos"
+    base = "/api/monitor/channels/a"
+    path = f"{base}/schedules/new_videos"
+    before = client.get(base).json()["schedules"]
+    for invalid in (0, True, 1.5, 2**31):
+        assert client.patch(path, json={"interval_seconds": invalid}).status_code == 422
+    assert client.patch(path, json={"interval_seconds": 120}).status_code == 204
+    during = client.get(base).json()["schedules"]
+    assert during[0] == before[0] | {"interval_seconds": 120}
+    assert during[1:] == before[1:]
+    assert schedule.complete(claim, now)
+    after = client.get(base).json()["schedules"]
+    assert after[0]["next_at"] == (now + timedelta(seconds=120)).isoformat()
+    assert client.post(f"{base}/archive").status_code == 204
+    assert client.patch(path, json={"interval_seconds": 180}).status_code == 204
+    archived = client.get(base).json()
+    assert not archived["active"]
+    assert archived["schedules"][0] == after[0] | {"interval_seconds": 180}
+    assert schedule.claim(now + timedelta(days=1)) is None
+    assert (
+        client.patch(path.replace("/a/", "/missing/"), json={"interval_seconds": 120}).status_code
+        == 404
+    )
+
+
 def test_monitor_read_requires_login(anon_client: TestClient):
     assert anon_client.get("/api/monitor/channels").status_code == 401
     assert anon_client.get("/api/monitor/channels/anything").status_code == 401

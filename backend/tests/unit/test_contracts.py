@@ -886,6 +886,18 @@ def test_job_step_event_contract():
     }
 
 
+def test_monitor_interval_contract():
+    from h4wk.api.monitor import MonitorIntervalBody
+
+    assert MonitorIntervalBody.model_validate({"interval_seconds": 60}).interval_seconds == 60
+    with pytest.raises(ValidationError) as exc:
+        MonitorIntervalBody.model_validate({"interval_seconds": True, "next_at": 0})
+    assert {(error["loc"], error["type"]) for error in exc.value.errors()} == {
+        (("interval_seconds",), "int_type"),
+        (("next_at",), "extra_forbidden"),
+    }
+
+
 def test_entity_description():
     entity = {"id": "e_01", "name": "Đối tượng mẫu"}
     assert Entity.model_validate(entity).description is None

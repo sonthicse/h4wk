@@ -1,8 +1,11 @@
+import { useId, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router'
-import { catalogQueryKey, changeMonitorChannel, channelDetailQueryKey, channelQueryKey, getMonitorChannel, listCatalogVideos, listMonitorChannels, type MonitorSchedule, type MonitorScope } from '@/api/monitor'
+import { catalogQueryKey, changeMonitorChannel, changeMonitorInterval, channelDetailQueryKey, channelQueryKey, getMonitorChannel, listCatalogVideos, listMonitorChannels, type MonitorSchedule, type MonitorScope } from '@/api/monitor'
 import CollectForm from '@/components/CollectForm'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 
 const scopes: { value: MonitorScope; label: string }[] = [
   { value: 'monitored', label: 'Monitored' },
@@ -12,7 +15,43 @@ const scheduleLabels: Record<MonitorSchedule['kind'], string> = {
   new_videos: 'New videos', comments: 'Comments', statistics: 'Statistics',
 }
 const dateTime = (value: string) => new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(value))
-const interval = (seconds: number) => seconds % 86400 === 0 ? `${seconds / 86400} days` : seconds % 3600 === 0 ? `${seconds / 3600} hours` : `${seconds / 60} minutes`
+const interval = (seconds: number) => seconds % 86400 === 0 ? `${seconds / 86400} days` : seconds % 3600 === 0 ? `${seconds / 3600} hours` : seconds % 60 === 0 ? `${seconds / 60} minutes` : `${seconds} seconds`
+
+function ScheduleInterval({ channelId, schedule }: { channelId: string; schedule: MonitorSchedule }) {
+  const id = useId()
+  const client = useQueryClient()
+  const [draft, setDraft] = useState<string | null>(null)
+  const value = draft ?? String(schedule.interval_seconds)
+  const seconds = Number(value)
+  const valid = Number.isInteger(seconds) && seconds >= 1 && seconds <= 2 ** 31 - 1
+  const change = useMutation({
+    mutationFn: (value: number) => changeMonitorInterval(channelId, schedule.kind, value),
+    onSuccess: async (_, saved) => {
+      client.setQueryData<Awaited<ReturnType<typeof getMonitorChannel>>>(channelDetailQueryKey(channelId), (detail) => detail && ({
+        ...detail, schedules: detail.schedules.map((item) => item.kind === schedule.kind ? { ...item, interval_seconds: saved } : item),
+      }))
+      setDraft(null)
+      await client.invalidateQueries({ queryKey: channelDetailQueryKey(channelId) })
+    },
+  })
+  return <form className="space-y-2" onSubmit={(event) => {
+    event.preventDefault()
+    if (valid && seconds !== schedule.interval_seconds && !change.isPending) change.mutate(seconds)
+  }}>
+    <div className="flex flex-wrap items-end gap-2">
+      <div className="space-y-1">
+        <Label htmlFor={id}>{scheduleLabels[schedule.kind]} interval (seconds)</Label>
+        <Input id={id} className="w-36" type="number" required min={1} max={2 ** 31 - 1} step={1} value={value} disabled={change.isPending} onChange={(event) => {
+          change.reset()
+          setDraft(event.target.value)
+        }} />
+      </div>
+      <Button type="submit" size="sm" variant="outline" disabled={!valid || seconds === schedule.interval_seconds || change.isPending}>{change.isPending ? 'Saving…' : 'Save interval'}</Button>
+    </div>
+    {change.isError && <p role="alert" className="text-destructive">{change.error.message}</p>}
+    {change.isSuccess && <p role="status">Interval saved.</p>}
+  </form>
+}
 
 function ChannelAction({ id, active }: { id: string; active: boolean }) {
   const client = useQueryClient()
@@ -74,7 +113,8 @@ export default function MonitorPage() {
           {selected && detail.data && <div className="space-y-3 break-words text-sm"><h2 className="break-all text-xl font-semibold">{detail.data.id}</h2><p>Status: {detail.data.active ? 'Monitored' : 'Archived'}</p>
             <ChannelAction key={detail.data.id} id={detail.data.id} active={detail.data.active} />
             <h3 className="font-semibold">Subscribers</h3>{detail.data.subscribers ? <dl className="grid grid-cols-2 gap-2"><dt>Value</dt><dd>{detail.data.subscribers.value.toLocaleString()}</dd><dt>Source</dt><dd>{detail.data.subscribers.source}</dd><dt>Observed</dt><dd>{dateTime(detail.data.subscribers.observed_at)}</dd></dl> : <p>—</p>}
-            <h3 className="font-semibold">Schedules</h3>{detail.data.schedules.length === 0 ? <p className="text-muted-foreground">No schedules available.</p> : <dl className="space-y-2">{detail.data.schedules.map((schedule) => <div key={schedule.kind} className="grid grid-cols-[minmax(7rem,1fr)_minmax(0,2fr)] gap-2 rounded border p-2"><dt className="font-medium">{scheduleLabels[schedule.kind]}</dt><dd>{interval(schedule.interval_seconds)} · {schedule.running ? 'Running' : detail.data?.active ? `Next ${dateTime(schedule.next_at)}` : 'Paused'}</dd></div>)}</dl>}
+            <h3 className="font-semibold">Schedules</h3>{detail.data.schedules.length === 0 ? <p className="text-muted-foreground">No schedules available.</p> : <dl className="space-y-2">{detail.data.schedules.map((schedule) => <div key={schedule.kind} className="grid grid-cols-[minmax(7rem,1fr)_minmax(0,2fr)] gap-2 rounded border p-2"><dt className="font-medium">{scheduleLabels[schedule.kind]}</dt><dd>{interval(schedule.interval_seconds)} · {schedule.running ? 'Running' : detail.data?.active ? `Next ${dateTime(schedule.next_at)}` : 'Paused'}</dd><dd className="col-span-2"><ScheduleInterval key={`${detail.data!.id}:${schedule.kind}`} channelId={detail.data!.id} schedule={schedule} /></dd></div>)}</dl>}
+            {detail.data.schedules.length > 0 && <p className="text-muted-foreground">Changing an interval keeps the next scheduled time. The new interval is used after the next sync finishes.</p>}
           </div>}
         </section>
         <section aria-label="Videos" className="min-w-0 rounded-md border p-4">

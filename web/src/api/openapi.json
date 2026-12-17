@@ -1275,6 +1275,68 @@
         }
       }
     },
+    "/api/monitor/channels/{channel_id}/schedules/{kind}": {
+      "patch": {
+        "tags": [
+          "monitor"
+        ],
+        "summary": "Change Monitor Interval",
+        "operationId": "change_monitor_interval_api_monitor_channels__channel_id__schedules__kind__patch",
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Channel Id"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "new_videos",
+                "comments",
+                "statistics"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitorIntervalBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Monitor schedule not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/review/queue": {
       "get": {
         "tags": [
@@ -6392,6 +6454,22 @@
           "total"
         ],
         "title": "MonitorChannelPage"
+      },
+      "MonitorIntervalBody": {
+        "properties": {
+          "interval_seconds": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Interval Seconds"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "interval_seconds"
+        ],
+        "title": "MonitorIntervalBody"
       },
       "MonitorSchedule": {
         "properties": {

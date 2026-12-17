@@ -9,6 +9,7 @@ from h4wk.core import audit
 from h4wk.core.db import get_engine
 from h4wk.core.types import VN_TZ, Contract, VnDatetime
 from h4wk.monitor.query import MonitorQuery
+from h4wk.monitor.schedule import update_interval
 from h4wk.monitor.sync import set_channel_active
 
 router = APIRouter(prefix="/api/monitor", tags=["monitor"])
@@ -75,3 +76,28 @@ def change_monitor_channel(
     if not set_channel_active(get_engine(), channel_id, action == "restore", datetime.now(VN_TZ)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "monitor channel not found")
     audit.log(actor, f"monitor.{action}", channel_id, {})
+
+
+class MonitorIntervalBody(Contract):
+    interval_seconds: int = Field(strict=True, ge=1, le=2**31 - 1)
+
+
+@router.patch(
+    "/channels/{channel_id}/schedules/{kind}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={404: {"description": "Monitor schedule not found"}},
+)
+def change_monitor_interval(
+    channel_id: str,
+    kind: Literal["new_videos", "comments", "statistics"],
+    body: MonitorIntervalBody,
+    actor: ActorDep,
+) -> None:
+    if not update_interval(get_engine(), channel_id, kind, body.interval_seconds):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "monitor schedule not found")
+    audit.log(
+        actor,
+        "monitor.interval",
+        channel_id,
+        {"kind": kind, "interval_seconds": body.interval_seconds},
+    )

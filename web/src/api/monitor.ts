@@ -24,6 +24,11 @@ export function changeMonitorChannel(id: string, action: 'archive' | 'restore'):
   return api(`/api/monitor/channels/${encodeURIComponent(id)}/${action}`, { method: 'POST' })
 }
 
+export function changeMonitorInterval(id: string, kind: MonitorSchedule['kind'], seconds: number): Promise<void> {
+  const body: Schemas['MonitorIntervalBody'] = { interval_seconds: seconds }
+  return api(`/api/monitor/channels/${encodeURIComponent(id)}/schedules/${encodeURIComponent(kind)}`, { method: 'PATCH', body })
+}
+
 export function listCatalogVideos(channelId: string | null, offset: number): Promise<CatalogPage> {
   const params = new URLSearchParams({ offset: String(offset), limit: '50' })
   if (channelId) params.set('channel_id', channelId)

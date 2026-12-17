@@ -4,9 +4,27 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, inspect, text
 
 KINDS = ("new_videos", "comments", "statistics")
+
+
+def update_interval(engine: Engine, channel_id: str, kind: str, seconds: int) -> bool:
+    """Giữ hạn và claim hiện tại; lượt hoàn tất kế tiếp sẽ dùng chu kỳ mới."""
+    if kind not in KINDS or type(seconds) is not int or not 1 <= seconds <= 2**31 - 1:
+        raise ValueError("Invalid schedule interval")
+    schema = inspect(engine)
+    if not all(schema.has_table(table) for table in ("monitor_channels", "monitor_schedules")):
+        return False
+    with engine.begin() as conn:
+        result = conn.execute(
+            text("""UPDATE monitor_schedules SET interval_seconds=:seconds
+                WHERE channel_id=:id AND kind=:kind AND EXISTS (
+                    SELECT 1 FROM monitor_channels WHERE channel_id=:id
+                )"""),
+            {"id": channel_id, "kind": kind, "seconds": seconds},
+        )
+        return result.rowcount == 1
 
 
 def _timestamp(value: datetime) -> float:

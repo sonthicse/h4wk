@@ -380,6 +380,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/monitor/channels/{channel_id}/schedules/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change Monitor Interval */
+        patch: operations["change_monitor_interval_api_monitor_channels__channel_id__schedules__kind__patch"];
+        trace?: never;
+    };
     "/api/review/queue": {
         parameters: {
             query?: never;
@@ -1980,6 +1997,11 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** MonitorIntervalBody */
+        MonitorIntervalBody: {
+            /** Interval Seconds */
+            interval_seconds: number;
+        };
         /** MonitorSchedule */
         MonitorSchedule: {
             /**
@@ -3560,6 +3582,47 @@ export interface operations {
                 content?: never;
             };
             /** @description Monitor channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_monitor_interval_api_monitor_channels__channel_id__schedules__kind__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+                kind: "new_videos" | "comments" | "statistics";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitorIntervalBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Monitor schedule not found */
             404: {
                 headers: {
                     [name: string]: unknown;
