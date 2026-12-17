@@ -1,10 +1,34 @@
 """Điều phối ba lịch bằng nguồn do caller cung cấp, không giữ kết nối khi thu."""
 
-from sqlalchemy import text
+from datetime import datetime
+
+from sqlalchemy import Engine, inspect, text
 
 from h4wk.monitor.comments import MonitorComments
 from h4wk.monitor.schedule import MonitorSchedule, sync_video_due
 from h4wk.monitor.statistics import MonitorStatistics
+
+
+def set_channel_active(engine: Engine, channel_id: str, active: bool, now: datetime) -> bool:
+    """Đổi đồng thời trạng thái kênh và lịch, không gọi nguồn hoặc bỏ claim đang chạy."""
+    if not inspect(engine).has_table("monitor_channels"):
+        return False
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("A timezone-aware datetime is required")
+    params = {"id": channel_id, "active": active, "now": now.timestamp()}
+    with engine.begin() as conn:
+        updated = conn.execute(
+            text("UPDATE monitor_channels SET active=:active WHERE channel_id=:id"), params
+        )
+        if not updated.rowcount:
+            return False
+        conn.execute(
+            text("""UPDATE monitor_schedules SET active=:active,
+                next_at=CASE WHEN :active THEN :now ELSE next_at END
+                WHERE channel_id=:id AND active != :active"""),
+            params,
+        )
+    return True
 
 
 class MonitorSync:
@@ -115,30 +139,10 @@ class MonitorSync:
             self._discover(channel_id)
 
     def archive(self, channel_id):
-        with self.engine.begin() as conn:
-            conn.execute(
-                text("UPDATE monitor_channels SET active=0 WHERE channel_id=:id"),
-                {"id": channel_id},
-            )
-            conn.execute(
-                text("UPDATE monitor_schedules SET active=0 WHERE channel_id=:id"),
-                {"id": channel_id},
-            )
+        set_channel_active(self.engine, channel_id, False, self.now())
 
     def restore(self, channel_id):
-        now = self.now().timestamp()
-        with self.engine.begin() as conn:
-            conn.execute(
-                text("UPDATE monitor_channels SET active=1 WHERE channel_id=:id"),
-                {"id": channel_id},
-            )
-            conn.execute(
-                text(
-                    "UPDATE monitor_schedules SET active=1, next_at=:now "
-                    "WHERE channel_id=:id AND active=0"
-                ),
-                {"id": channel_id, "now": now},
-            )
+        set_channel_active(self.engine, channel_id, True, self.now())
 
     def run_due(self, saved_videos):
         """Chạy các lịch đến hạn đầu lượt; báo mọi lỗi sau khi xử lý các lịch khác."""

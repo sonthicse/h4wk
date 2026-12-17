@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 const root = new URL('.', import.meta.url).pathname
 const server = await createServer({ root, cacheDir: `${root}node_modules/.vite`, configFile: `${root}vite.config.ts`, server: { middlewareMode: true }, appType: 'custom' })
 try {
-  const { listMonitorChannels, getMonitorChannel, listCatalogVideos, channelQueryKey, channelDetailQueryKey, catalogQueryKey } = await server.ssrLoadModule('/src/api/monitor.ts')
+  const { changeMonitorChannel, listMonitorChannels, getMonitorChannel, listCatalogVideos, channelQueryKey, channelDetailQueryKey, catalogQueryKey } = await server.ssrLoadModule('/src/api/monitor.ts')
   assert.deepEqual(channelQueryKey('archived', 50), ['monitor-channels', 'archived', 50])
   assert.deepEqual(channelDetailQueryKey('c1'), ['monitor-channel', 'c1'])
   assert.deepEqual(catalogQueryKey(null, 0), ['monitor-videos', null, 0])
@@ -23,6 +23,14 @@ try {
   assert.equal(requests[3], '/api/video-catalog?offset=0&limit=50')
   globalThis.fetch = async () => Response.json({ detail: 'Channel unavailable' }, { status: 503 })
   await assert.rejects(getMonitorChannel('missing'), /Channel unavailable/)
+  for (const action of ['archive', 'restore']) {
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url, `/api/monitor/channels/channel%2F1/${action}`)
+      assert.equal(options.method, 'POST')
+      return new Response(null, { status: 204 })
+    }
+    assert.equal(await changeMonitorChannel('channel/1', action), undefined)
+  }
   const { collect } = await server.ssrLoadModule('/src/api/jobs.ts')
   const { default: CollectForm } = await server.ssrLoadModule('/src/components/CollectForm.tsx')
   const { createElement } = await import('react')

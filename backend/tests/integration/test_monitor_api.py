@@ -57,10 +57,28 @@ def test_monitor_read_api(client: TestClient):
     assert body["subscribers"] == {"value": 0, "source": "ytapi", "observed_at": now.isoformat()}
     assert client.get("/api/monitor/channels/missing").status_code == 404
 
+    base = "/api/monitor/channels/active"
+    assert client.post(f"{base}/archive").status_code == 204
+    assert client.get("/api/monitor/channels").json()["total"] == 0
+    archived = client.get(base).json()
+    assert archived["active"] is False and archived["subscribers"] == body["subscribers"]
+    assert archived["schedules"] == body["schedules"]
+    assert MonitorSchedule(engine).claim(now) is None
+    assert client.post(f"{base}/restore").status_code == 204
+    restored = client.get(base).json()
+    assert restored["active"] is True and restored["subscribers"] == body["subscribers"]
+    assert restored["schedules"][1]["running"] is True
+    assert restored["schedules"][1]["next_at"] != archived["schedules"][1]["next_at"]
+    assert client.post(f"{base}/restore").status_code == 204
+    assert client.get(base).json() == restored
+    assert client.post("/api/monitor/channels/missing/archive").status_code == 404
+
 
 def test_monitor_read_requires_login(anon_client: TestClient):
     assert anon_client.get("/api/monitor/channels").status_code == 401
     assert anon_client.get("/api/monitor/channels/anything").status_code == 401
+    assert anon_client.post("/api/monitor/channels/anything/archive").status_code == 401
+    assert anon_client.post("/api/monitor/channels/anything/restore").status_code == 401
 
 
 def test_monitor_read_empty_list(client: TestClient):

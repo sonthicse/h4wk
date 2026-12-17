@@ -1,11 +1,15 @@
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import Field
 
+from h4wk.api.alerts import ActorDep
+from h4wk.core import audit
 from h4wk.core.db import get_engine
-from h4wk.core.types import Contract, VnDatetime
+from h4wk.core.types import VN_TZ, Contract, VnDatetime
 from h4wk.monitor.query import MonitorQuery
+from h4wk.monitor.sync import set_channel_active
 
 router = APIRouter(prefix="/api/monitor", tags=["monitor"])
 
@@ -58,3 +62,16 @@ def get_monitor_channel(channel_id: str) -> MonitorChannelDetail:
     if result is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "monitor channel not found")
     return MonitorChannelDetail.model_validate(result)
+
+
+@router.post(
+    "/channels/{channel_id}/{action}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={404: {"description": "Monitor channel not found"}},
+)
+def change_monitor_channel(
+    channel_id: str, action: Literal["archive", "restore"], actor: ActorDep
+) -> None:
+    if not set_channel_active(get_engine(), channel_id, action == "restore", datetime.now(VN_TZ)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "monitor channel not found")
+    audit.log(actor, f"monitor.{action}", channel_id, {})

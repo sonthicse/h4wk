@@ -1224,6 +1224,57 @@
         }
       }
     },
+    "/api/monitor/channels/{channel_id}/{action}": {
+      "post": {
+        "tags": [
+          "monitor"
+        ],
+        "summary": "Change Monitor Channel",
+        "operationId": "change_monitor_channel_api_monitor_channels__channel_id___action__post",
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Channel Id"
+            }
+          },
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "archive",
+                "restore"
+              ],
+              "type": "string",
+              "title": "Action"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Monitor channel not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/review/queue": {
       "get": {
         "tags": [

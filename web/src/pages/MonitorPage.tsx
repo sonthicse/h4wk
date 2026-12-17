@@ -1,6 +1,6 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router'
-import { catalogQueryKey, channelDetailQueryKey, channelQueryKey, getMonitorChannel, listCatalogVideos, listMonitorChannels, type MonitorSchedule, type MonitorScope } from '@/api/monitor'
+import { catalogQueryKey, changeMonitorChannel, channelDetailQueryKey, channelQueryKey, getMonitorChannel, listCatalogVideos, listMonitorChannels, type MonitorSchedule, type MonitorScope } from '@/api/monitor'
 import CollectForm from '@/components/CollectForm'
 import { Button } from '@/components/ui/button'
 
@@ -13,6 +13,25 @@ const scheduleLabels: Record<MonitorSchedule['kind'], string> = {
 }
 const dateTime = (value: string) => new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(value))
 const interval = (seconds: number) => seconds % 86400 === 0 ? `${seconds / 86400} days` : seconds % 3600 === 0 ? `${seconds / 3600} hours` : `${seconds / 60} minutes`
+
+function ChannelAction({ id, active }: { id: string; active: boolean }) {
+  const client = useQueryClient()
+  const change = useMutation({
+    mutationFn: (action: 'archive' | 'restore') => changeMonitorChannel(id, action),
+    onSuccess: () => Promise.all([
+      client.invalidateQueries({ queryKey: ['monitor-channels'] }),
+      client.invalidateQueries({ queryKey: channelDetailQueryKey(id) }),
+    ]),
+  })
+  return <div className="space-y-2">
+    <Button type="button" size="sm" variant="outline" disabled={change.isPending} onClick={() => {
+      const message = active ? 'Archive this channel and pause its schedules? Saved data will be kept.' : 'Restore this channel and resume its schedules?'
+      if (window.confirm(message)) change.mutate(active ? 'archive' : 'restore')
+    }}>{change.isPending ? 'Saving…' : active ? 'Archive channel' : 'Restore channel'}</Button>
+    {change.isError && <p role="alert" className="text-destructive">{change.error.message}</p>}
+    {change.isSuccess && <p role="status">{change.variables === 'archive' ? 'Channel archived.' : 'Channel restored.'}</p>}
+  </div>
+}
 
 export default function MonitorPage() {
   const [params, setParams] = useSearchParams()
@@ -53,8 +72,9 @@ export default function MonitorPage() {
           {selected && detail.isPending && <p className="text-sm">Loading channel…</p>}
           {selected && detail.error && <p role="alert" className="text-sm text-destructive">Could not load channel: {detail.error.message}</p>}
           {selected && detail.data && <div className="space-y-3 break-words text-sm"><h2 className="break-all text-xl font-semibold">{detail.data.id}</h2><p>Status: {detail.data.active ? 'Monitored' : 'Archived'}</p>
+            <ChannelAction key={detail.data.id} id={detail.data.id} active={detail.data.active} />
             <h3 className="font-semibold">Subscribers</h3>{detail.data.subscribers ? <dl className="grid grid-cols-2 gap-2"><dt>Value</dt><dd>{detail.data.subscribers.value.toLocaleString()}</dd><dt>Source</dt><dd>{detail.data.subscribers.source}</dd><dt>Observed</dt><dd>{dateTime(detail.data.subscribers.observed_at)}</dd></dl> : <p>—</p>}
-            <h3 className="font-semibold">Schedules</h3>{detail.data.schedules.length === 0 ? <p className="text-muted-foreground">No schedules available.</p> : <dl className="space-y-2">{detail.data.schedules.map((schedule) => <div key={schedule.kind} className="grid grid-cols-[minmax(7rem,1fr)_minmax(0,2fr)] gap-2 rounded border p-2"><dt className="font-medium">{scheduleLabels[schedule.kind]}</dt><dd>{interval(schedule.interval_seconds)} · {schedule.running ? 'Running' : `Next ${dateTime(schedule.next_at)}`}</dd></div>)}</dl>}
+            <h3 className="font-semibold">Schedules</h3>{detail.data.schedules.length === 0 ? <p className="text-muted-foreground">No schedules available.</p> : <dl className="space-y-2">{detail.data.schedules.map((schedule) => <div key={schedule.kind} className="grid grid-cols-[minmax(7rem,1fr)_minmax(0,2fr)] gap-2 rounded border p-2"><dt className="font-medium">{scheduleLabels[schedule.kind]}</dt><dd>{interval(schedule.interval_seconds)} · {schedule.running ? 'Running' : detail.data?.active ? `Next ${dateTime(schedule.next_at)}` : 'Paused'}</dd></div>)}</dl>}
           </div>}
         </section>
         <section aria-label="Videos" className="min-w-0 rounded-md border p-4">
