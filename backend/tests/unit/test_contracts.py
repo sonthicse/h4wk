@@ -838,6 +838,33 @@ def test_apply_run_contract():
     }
 
 
+def test_run_comparison_side_contract():
+    from h4wk.api.videos import RunComparisonSide
+
+    fields = {
+        "run": dict(
+            id="r_example",
+            capture="20250101T000000",
+            status="draft",
+            base_version=0,
+            model="ai",
+            question="q",
+        ),
+        "models": ["fixture"],
+        "finished_at": "2025-01-01T00:00:00+07:00",
+        "input_tokens": None,
+        "output_tokens": 0,
+        "finding_count": 0,
+    }
+    assert RunComparisonSide.model_validate(fields).output_tokens == 0
+    with pytest.raises(ValidationError) as exc:
+        RunComparisonSide.model_validate(fields | {"input_tokens": -1, "calls": []})
+    assert {(error["loc"], error["type"]) for error in exc.value.errors()} == {
+        (("input_tokens",), "greater_than_equal"),
+        (("calls",), "extra_forbidden"),
+    }
+
+
 def test_entity_description():
     entity = {"id": "e_01", "name": "Đối tượng mẫu"}
     assert Entity.model_validate(entity).description is None

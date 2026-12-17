@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
-import { ApiError } from '@/api/client'
+import { ApiError, type Schemas } from '@/api/client'
 import { getJob } from '@/api/jobs'
-import { applyCatalogRun, discardCatalogRun, getCatalogRun, getVideoCatalog, reanalyzeCapture, runImageUrl, runMediaUrl } from '@/api/videos'
+import { applyCatalogRun, compareCatalogRun, discardCatalogRun, getCatalogRun, getVideoCatalog, reanalyzeCapture, runImageUrl, runMediaUrl } from '@/api/videos'
 import { formatTime } from '@/lib/findings'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -22,13 +22,61 @@ export function useVideoHistory(videoId: string, captureOffset: number, runOffse
   })
 }
 
-function RunDetail({ videoId, runId }: { videoId: string; runId: string }) {
+function RunComparison({ videoId, runId, currentId }: { videoId: string; runId: string; currentId: string | null }) {
+  const [open, setOpen] = useState(false)
+  const query = useQuery({
+    queryKey: ['run-comparison', videoId, runId, currentId],
+    queryFn: ({ signal }) => compareCatalogRun(videoId, runId, signal),
+    enabled: open,
+    retry: false,
+  })
+  const summary = (label: string, side: Schemas['RunComparisonSide'] | null) => <div className="min-w-0 space-y-1 rounded-md border p-3">
+    <p className="font-semibold">{label}</p>
+    {side ? <>
+      <p className="break-all">{side.run.id} · {side.run.capture}</p>
+      <p className="break-words">Model: {side.models.join(', ') || side.run.model}</p>
+      <p>Result saved: {side.finished_at ?? 'Unavailable'}</p>
+      <p>Reported tokens: {side.input_tokens ?? '—'} in / {side.output_tokens ?? '—'} out</p>
+      <p>Findings: {side.finding_count}</p>
+    </> : <p>No current run.</p>}
+  </div>
+  const finding = (item: Schemas['AnalysisFinding'] | null, id?: string) => item && <div className="min-w-0 space-y-1">
+    <p className="font-medium">{item.input.severity} · {item.input.category}</p>
+    <ul>{item.evidence.map((ref) => <li key={ref.id} className="break-words">
+      {ref.kind}{ref.start != null && ` · ${formatTime(ref.start)}`}: {ref.quote || ref.frame || ref.id}
+      {id && ref.frame && <> · <a className="underline" href={runImageUrl(videoId, id, ref.id)} target="_blank" rel="noopener noreferrer" aria-label={`Open image for ${ref.id} (new tab)`}>Open image</a></>}
+    </li>)}</ul>
+  </div>
+  return <details className="space-y-2 rounded-md border p-3" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary className="cursor-pointer font-semibold">Compare with current run</summary>
+    {open && query.isPending && <p role="status">Loading comparison…</p>}
+    {open && query.isError && <div className="space-y-1">
+      <p role="alert" className="text-destructive">Could not compare these runs.</p>
+      <Button type="button" size="sm" variant="outline" onClick={() => void query.refetch()}>Retry comparison</Button>
+    </div>}
+    {open && query.data && <>
+      <div className="grid gap-2 sm:grid-cols-2">{summary('Current', query.data.current)}{summary('Draft', query.data.draft)}</div>
+      {query.data.changes.length === 0 && <p>No finding changes.</p>}
+      <p>Unchanged findings: {query.data.unchanged}</p>
+      <ul className="space-y-2">{query.data.changes.map(({ before, after }) => <li key={JSON.stringify((after ?? before)?.input)} className="space-y-1 rounded-md border p-3">
+        <p className="font-semibold">{!before ? 'Added in draft' : !after ? 'Removed in draft' : before.input.severity !== after.input.severity ? `Severity: ${before.input.severity} → ${after.input.severity}` : 'Evidence changed'}</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {before && <div className="min-w-0"><p className="text-muted-foreground">Current</p>{finding(before, query.data.current?.run.id)}</div>}
+          {after && <div className="min-w-0"><p className="text-muted-foreground">Draft</p>{finding(after, runId)}</div>}
+        </div>
+      </li>)}</ul>
+    </>}
+  </details>
+}
+
+function RunDetail({ videoId, runId, currentId }: { videoId: string; runId: string; currentId: string | null }) {
   const player = useRef<HTMLVideoElement>(null)
   const [videoFailed, setVideoFailed] = useState(false)
   const client = useQueryClient()
   const runKey = ['video-catalog-run', videoId, runId] as const
   const refreshRun = () => Promise.all([
     client.invalidateQueries({ queryKey: runKey }),
+    client.invalidateQueries({ queryKey: ['run-comparison', videoId] }),
     client.invalidateQueries({ queryKey: ['video-catalog', videoId] }),
   ])
   const decision = useMutation({
@@ -69,6 +117,7 @@ function RunDetail({ videoId, runId }: { videoId: string; runId: string }) {
   </>
   return <div className="space-y-3 text-sm">
     <p className="break-all">{run.id} · {run.status} · Capture: {run.capture}</p>
+    {run.status === 'draft' && <RunComparison videoId={videoId} runId={runId} currentId={currentId} />}
     {run.status === 'draft' && <div className="flex flex-wrap gap-2">
       <Button type="button" size="sm" disabled={decision.isPending} onClick={() => {
         if (window.confirm('Apply this draft as the current analysis and update the alert?')) {
@@ -187,7 +236,7 @@ export default function VideoHistory({ catalog }: { catalog: ReturnType<typeof u
             <h3 className="font-semibold">Run evidence</h3>
             <Link className="text-sm underline" to={runLink()} preventScrollReset>Close run</Link>
           </div>
-          <RunDetail key={`${catalog.data.video.id}:${selectedRun}`} videoId={catalog.data.video.id} runId={selectedRun} />
+          <RunDetail key={`${catalog.data.video.id}:${selectedRun}`} videoId={catalog.data.video.id} runId={selectedRun} currentId={catalog.data.video.current_run_id} />
         </section>}
       </>}
     </CardContent>

@@ -1,6 +1,7 @@
 import json
 import re
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -8,14 +9,14 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ValidationError
 
 from h4wk.alerts import service as alerts
-from h4wk.analysis.models import AnalysisFinding
+from h4wk.analysis.models import AnalysisFinding, AnalysisResult
 from h4wk.api.alerts import ActorDep
 from h4wk.api.jobs import Job
 from h4wk.collectors.models import Cap, Channel, Comment, Normalized, Transcript, Video
 from h4wk.core import ai_settings, audit
 from h4wk.core.config import data_dir
 from h4wk.core.db import get_engine
-from h4wk.core.types import CaptureTs, Contract, NonNegInt, VnDatetime
+from h4wk.core.types import VN_TZ, CaptureTs, Contract, NonNegInt, VnDatetime
 from h4wk.evidence.catalog import Changed, RunCatalog
 from h4wk.evidence.models import FileEntry, Manifest
 from h4wk.evidence.run_view import read_run_evidence
@@ -111,6 +112,27 @@ class RunAnalysisView(Contract):
     question_version: str
 
 
+class RunComparisonSide(Contract):
+    run: CatalogRun
+    models: list[str]
+    finished_at: VnDatetime | None
+    input_tokens: NonNegInt | None
+    output_tokens: NonNegInt | None
+    finding_count: NonNegInt
+
+
+class RunFindingChange(Contract):
+    before: AnalysisFinding | None
+    after: AnalysisFinding | None
+
+
+class RunComparison(Contract):
+    current: RunComparisonSide | None
+    draft: RunComparisonSide
+    changes: list[RunFindingChange]
+    unchanged: NonNegInt
+
+
 _RUN_PROXY = "proxy_720p.mp4"
 
 
@@ -145,6 +167,98 @@ def get_catalog_run(video_id: str, run_id: str) -> CatalogRunDetail:
             question_version=view.analysis.question_version,
         ),
         comments=view.comments,
+    )
+
+
+def _comparison_side(catalog: RunCatalog, row: dict, result: AnalysisResult) -> RunComparisonSide:
+    def total(name: str) -> int | None:
+        values = [
+            usage.get(name)
+            for call in result.calls
+            if isinstance((usage := call.get("usage")), dict)
+        ]
+        known = [value for value in values if type(value) is int and value >= 0]
+        return sum(known) if known else None
+
+    path = catalog.root / "videos" / row["video_id"] / "runs" / row["id"] / "analysis.json"
+    # ponytail: Run cũ chưa có mốc công bố trong DB; dùng mtime của kết quả đã lưu.
+    finished = datetime.fromtimestamp(path.stat().st_mtime, VN_TZ)
+    return RunComparisonSide(
+        run=_project(CatalogRun, row),
+        models=sorted(
+            {
+                model
+                for call in result.calls
+                if isinstance((model := call.get("model")), str) and model
+            }
+        ),
+        finished_at=finished,
+        input_tokens=total("input_tokens"),
+        output_tokens=total("output_tokens"),
+        finding_count=len(result.findings),
+    )
+
+
+@catalog_router.get(
+    "/{video_id}/runs/{run_id}/comparison",
+    responses={
+        404: {"description": "Run not found"},
+        409: {"description": "Comparison unavailable"},
+    },
+)
+def compare_catalog_run(video_id: str, run_id: str) -> RunComparison:
+    catalog, draft_row = _published_run(video_id, run_id)
+    if draft_row["status"] != "draft":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Run is no longer a draft")
+    video = catalog.get_video(video_id)
+    if video is None:
+        raise _not_found("video")
+    current_id = video["current_run_id"]
+    current = None
+    before = {}
+    try:
+        draft_result = AnalysisResult.model_validate_json(
+            catalog.read_run_file(run_id, "analysis.json", video_id=video_id)
+        )
+        if draft_result.run_id != run_id:
+            raise ValueError("Draft identity mismatch")
+        draft = _comparison_side(catalog, draft_row, draft_result)
+        if current_id is not None:
+            current_row = catalog.get_run(video_id, current_id)
+            if current_row is None or current_row["status"] != "applied":
+                raise ValueError("Current run unavailable")
+            result = AnalysisResult.model_validate_json(
+                catalog.read_run_file(current_id, "analysis.json", video_id=video_id)
+            )
+            if result.run_id != current_id:
+                raise ValueError("Current run identity mismatch")
+            current = _comparison_side(catalog, current_row, result)
+            before = {item.input.key: item for item in result.findings}
+    except (OSError, ValueError):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Run comparison is unavailable") from None
+    after = {item.input.key: item for item in draft_result.findings}
+    changes = [
+        *[
+            RunFindingChange(before=None, after=item)
+            for key, item in after.items()
+            if key not in before
+        ],
+        *[
+            RunFindingChange(before=item, after=None)
+            for key, item in before.items()
+            if key not in after
+        ],
+        *[
+            RunFindingChange(before=before[key], after=item)
+            for key, item in after.items()
+            if key in before and before[key] != item
+        ],
+    ]
+    return RunComparison(
+        current=current,
+        draft=draft,
+        changes=changes,
+        unchanged=sum(before.get(key) == item for key, item in after.items()),
     )
 
 

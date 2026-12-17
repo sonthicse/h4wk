@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 const root = new URL('.', import.meta.url).pathname
 const server = await createServer({ root, cacheDir: `${root}node_modules/.vite`, configFile: `${root}vite.config.ts`, server: { middlewareMode: true }, appType: 'custom' })
 try {
-  const { applyCatalogRun, discardCatalogRun, getCatalogRun, getVideoCatalog, reanalyzeCapture, runImageUrl, runMediaUrl } = await server.ssrLoadModule('/src/api/videos.ts')
+  const { applyCatalogRun, compareCatalogRun, discardCatalogRun, getCatalogRun, getVideoCatalog, reanalyzeCapture, runImageUrl, runMediaUrl } = await server.ssrLoadModule('/src/api/videos.ts')
   const fixture = { video: { id: 'test/id', title: 'Test', channel_id: null, published_at: null, current_run_id: null, version: 1 }, captures: [], runs: [] }
   globalThis.fetch = async (url) => {
     assert.equal(url, '/api/video-catalog/test%2Fid?capture_offset=50&run_offset=100&limit=50')
@@ -46,6 +46,13 @@ try {
     return Response.json({ id: 'j_next', status: 'queued' }, { status: 202 })
   }
   assert.equal((await reanalyzeCapture('test/id', '20250101T000000')).id, 'j_next')
+  const comparison = { current: null, draft, changes: [], unchanged: 0 }
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/api/video-catalog/test%2Fid/runs/r_draft/comparison')
+    assert.equal(options.signal, signal)
+    return Response.json(comparison)
+  }
+  assert.deepEqual(await compareCatalogRun('test/id', 'r_draft', signal), comparison)
   console.log('Video catalog fixture checks passed')
 } finally {
   await server.close()

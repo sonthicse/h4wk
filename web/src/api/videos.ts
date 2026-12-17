@@ -49,6 +49,10 @@ export function getCatalogRun(videoId: string, runId: string, signal?: AbortSign
   return api(catalogRunUrl(videoId, runId), { signal })
 }
 
+export function compareCatalogRun(videoId: string, runId: string, signal?: AbortSignal): Promise<Schemas['RunComparison']> {
+  return api(`${catalogRunUrl(videoId, runId)}/comparison`, { signal })
+}
+
 export function applyCatalogRun(videoId: string, runId: string, expectedVersion: number): Promise<void> {
   const body: Schemas['ApplyRunBody'] = { expected_version: expectedVersion }
   return api(`${catalogRunUrl(videoId, runId)}/apply`, { method: 'POST', body })

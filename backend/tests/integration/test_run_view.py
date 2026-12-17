@@ -3,7 +3,8 @@ from datetime import datetime
 import pytest
 from sqlalchemy import text
 
-from h4wk.analysis.models import AnalysisResult
+from h4wk.alerts.service import FindingInput
+from h4wk.analysis.models import AnalysisEvidence, AnalysisFinding, AnalysisResult
 from h4wk.collectors.models import Comment, Normalized, Video
 from h4wk.core.db import get_engine
 from h4wk.core.types import VN_TZ
@@ -43,7 +44,7 @@ def start(catalog, run_id):
     return catalog.start_run("v1", "20250101T000000", run_id, "snapshot", "model", "question", {})
 
 
-def publish(catalog, run_id, *, media=False):
+def publish(catalog, run_id, *, media=False, findings=()):
     run_dir = catalog.root / "videos/v1/runs" / run_id
     run_dir.mkdir(parents=True)
     evidence = RunEvidence(
@@ -59,7 +60,12 @@ def publish(catalog, run_id, *, media=False):
         else [],
     )
     timeline = Timeline(schema="h4wk.timeline/1", video_id="v1", capture="20250101T000000")
-    analysis = AnalysisResult(run_id=run_id, findings=[], calls=[], question_version="test/1")
+    analysis = AnalysisResult(
+        run_id=run_id,
+        findings=list(findings),
+        calls=[{"model": "fixture-ai", "usage": {"input_tokens": 0, "output_tokens": 4}}],
+        question_version="test/1",
+    )
     files = {
         "evidence.json": evidence.model_dump_json(),
         "timeline.json": timeline.model_dump_json(by_alias=True),
@@ -74,6 +80,62 @@ def publish(catalog, run_id, *, media=False):
         (run_dir / "proxy_720p.mp4").write_bytes(f"video {run_id}".encode())
         assets = ["frames/01.jpg", "proxy_720p.mp4"]
     catalog.finish_run(run_id, "draft", [*files, *assets])
+
+
+def test_compares_draft_with_current_run(catalog, client):
+    def finding(key, severity):
+        return AnalysisFinding(
+            input=FindingInput(
+                source_kind="evidence",
+                source_id="v1",
+                location=key,
+                content=key,
+                entity=None,
+                category="insult",
+                severity=severity,
+            ),
+            evidence_ids=["metadata:title"],
+            evidence=[AnalysisEvidence(id="metadata:title", kind="title", quote=key)],
+        )
+
+    base = "/api/video-catalog/v1/runs"
+    start(catalog, "r_current")
+    publish(
+        catalog,
+        "r_current",
+        findings=[finding("shared", "low"), finding("removed", "low"), finding("same", "low")],
+    )
+    assert client.get(f"{base}/r_current/comparison").json()["current"] is None
+    assert client.post(f"{base}/r_current/apply", json={"expected_version": 0}).status_code == 204
+    start(catalog, "r_draft")
+    publish(
+        catalog,
+        "r_draft",
+        findings=[finding("shared", "high"), finding("added", "low"), finding("same", "low")],
+    )
+    response = client.get(f"{base}/r_draft/comparison")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["current"]["run"]["id"] == "r_current"
+    assert body["draft"]["run"]["id"] == "r_draft"
+    assert body["draft"]["models"] == ["fixture-ai"]
+    assert body["draft"]["input_tokens"] == 0 and body["draft"]["output_tokens"] == 4
+    assert body["draft"]["finished_at"] is not None
+    assert body["unchanged"] == 1
+    assert [
+        (
+            item["before"] and item["before"]["input"]["location"],
+            item["after"] and item["after"]["input"]["location"],
+        )
+        for item in body["changes"]
+    ] == [
+        (None, "added"),
+        ("removed", None),
+        ("shared", "shared"),
+    ]
+    assert body["changes"][-1]["before"]["input"]["severity"] == "low"
+    assert body["changes"][-1]["after"]["input"]["severity"] == "high"
+    assert client.get(f"{base}/r_current/comparison").status_code == 409
 
 
 def test_opens_draft_from_video_history(catalog, client):

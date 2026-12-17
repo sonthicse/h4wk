@@ -618,6 +618,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/video-catalog/{video_id}/runs/{run_id}/comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare Catalog Run */
+        get: operations["compare_catalog_run_api_video_catalog__video_id__runs__run_id__comparison_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/video-catalog/{video_id}/runs/{run_id}/media": {
         parameters: {
             query?: never;
@@ -2058,6 +2075,29 @@ export interface components {
             /** Question Version */
             question_version: string;
         };
+        /** RunComparison */
+        RunComparison: {
+            current: components["schemas"]["RunComparisonSide"] | null;
+            draft: components["schemas"]["RunComparisonSide"];
+            /** Changes */
+            changes: components["schemas"]["RunFindingChange"][];
+            /** Unchanged */
+            unchanged: number;
+        };
+        /** RunComparisonSide */
+        RunComparisonSide: {
+            run: components["schemas"]["CatalogRun"];
+            /** Models */
+            models: string[];
+            /** Finished At */
+            finished_at: string | null;
+            /** Input Tokens */
+            input_tokens: number | null;
+            /** Output Tokens */
+            output_tokens: number | null;
+            /** Finding Count */
+            finding_count: number;
+        };
         /** RunEvidence */
         RunEvidence: {
             /**
@@ -2073,6 +2113,11 @@ export interface components {
             run_id: string;
             /** Items */
             items: (components["schemas"]["SpeechEvidence"] | components["schemas"]["FrameEvidence"] | components["schemas"]["OcrEvidence"])[];
+        };
+        /** RunFindingChange */
+        RunFindingChange: {
+            before: components["schemas"]["AnalysisFinding"] | null;
+            after: components["schemas"]["AnalysisFinding"] | null;
         };
         /** Segment */
         Segment: {
@@ -3929,6 +3974,52 @@ export interface operations {
                 content?: never;
             };
             /** @description Run evidence unavailable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_catalog_run_api_video_catalog__video_id__runs__run_id__comparison_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunComparison"];
+                };
+            };
+            /** @description Run not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Comparison unavailable */
             409: {
                 headers: {
                     [name: string]: unknown;

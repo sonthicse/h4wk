@@ -2093,6 +2093,63 @@
         }
       }
     },
+    "/api/video-catalog/{video_id}/runs/{run_id}/comparison": {
+      "get": {
+        "tags": [
+          "video-catalog"
+        ],
+        "summary": "Compare Catalog Run",
+        "operationId": "compare_catalog_run_api_video_catalog__video_id__runs__run_id__comparison_get",
+        "parameters": [
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunComparison"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Run not found"
+          },
+          "409": {
+            "description": "Comparison unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/video-catalog/{video_id}/runs/{run_id}/media": {
       "get": {
         "tags": [
@@ -6507,6 +6564,109 @@
         ],
         "title": "RunAnalysisView"
       },
+      "RunComparison": {
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunComparisonSide"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "draft": {
+            "$ref": "#/components/schemas/RunComparisonSide"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/RunFindingChange"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "unchanged": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Unchanged"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "current",
+          "draft",
+          "changes",
+          "unchanged"
+        ],
+        "title": "RunComparison"
+      },
+      "RunComparisonSide": {
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/CatalogRun"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Models"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "finding_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Finding Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "run",
+          "models",
+          "finished_at",
+          "input_tokens",
+          "output_tokens",
+          "finding_count"
+        ],
+        "title": "RunComparisonSide"
+      },
       "RunEvidence": {
         "properties": {
           "schema_version": {
@@ -6563,6 +6723,37 @@
           "items"
         ],
         "title": "RunEvidence"
+      },
+      "RunFindingChange": {
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisFinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisFinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "RunFindingChange"
       },
       "Segment": {
         "properties": {
