@@ -5545,6 +5545,17 @@
               "critical"
             ],
             "title": "Severity"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
           }
         },
         "additionalProperties": false,

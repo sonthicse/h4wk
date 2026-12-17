@@ -9,6 +9,15 @@ import { Button } from '@/components/ui/button'
 const label = (value: string | null) => value ? value.replaceAll('_', ' ') : 'No effective findings'
 const inputClass = 'w-full rounded-md border bg-background px-3 py-2 text-sm'
 
+function evidenceText(finding: Alert['findings'][number]['finding']) {
+  if (finding.quote) return finding.quote
+  // Finding cũ có thể lưu mã băm thay cho nội dung hiển thị.
+  if (finding.content === finding.location && /^[a-f0-9]{64}$/.test(finding.content)) {
+    return 'No content available.'
+  }
+  return finding.content || 'No content available.'
+}
+
 function AlertDetail({ alert }: { alert: Alert }) {
   const client = useQueryClient()
   const [note, setNote] = useState('')
@@ -50,7 +59,7 @@ function AlertDetail({ alert }: { alert: Alert }) {
       {alert.findings.length === 0 && <p className="text-sm text-muted-foreground">No findings.</p>}
       {alert.findings.map(({ key, finding, false_positive }) => <div key={key} className="space-y-2 rounded-md border p-3">
         <div className="flex flex-wrap gap-2"><Badge variant="outline">{finding.source_kind}</Badge><Badge variant="outline">{finding.severity}</Badge>{false_positive && <Badge variant="secondary">False positive</Badge>}</div>
-        <p className="whitespace-pre-wrap break-words text-sm">{finding.content || 'No content available.'}</p>
+        <p className="whitespace-pre-wrap break-words text-sm">{evidenceText(finding)}</p>
         <p className="break-all text-xs text-muted-foreground">{finding.category} · {finding.entity ?? 'No entity'} · {finding.source_id} · {finding.location}</p>
         <Button size="sm" variant="outline" disabled={disabled} onClick={() => { setMessage(''); mutation.mutate({ key, falsePositive: !false_positive }) }}>{false_positive ? 'Undo false positive' : 'Mark false positive'}</Button>
       </div>)}

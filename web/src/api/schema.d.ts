@@ -1693,6 +1693,8 @@ export interface components {
              * @enum {string}
              */
             severity: "low" | "medium" | "high" | "critical";
+            /** Quote */
+            quote?: string | null;
         };
         /** FindingView */
         FindingView: {

@@ -119,7 +119,7 @@ def _analyze_comment(catalog: RunCatalog, entities, provider_list, claim: Commen
     if paused:
         ai_settings.update_cooldowns(paused)
         provider_list[:] = ai_settings.providers()
-    return [finding.input for finding in result.findings]
+    return [finding.input.model_copy(update={"quote": claim.text}) for finding in result.findings]
 
 
 @huey.periodic_task(crontab(minute="*"))

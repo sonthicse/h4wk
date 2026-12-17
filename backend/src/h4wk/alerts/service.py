@@ -23,6 +23,7 @@ class FindingInput(Contract):
     entity: str | None
     category: str
     severity: Severity
+    quote: str | None = None
 
     @property
     def key(self) -> str:

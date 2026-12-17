@@ -136,7 +136,11 @@ def test_periodic_comment_ai_recovers_and_retries_without_losing_findings(data_d
     tasks.analyze_comments.call_local()
     assert seen == ["comment:p", "comment:r"]
     before = service.detail(video)
-    assert [f.finding.source_id for f in before.findings] == [reply.id]
+    assert [(f.finding.source_id, f.finding.quote) for f in before.findings] == [
+        (reply.id, reply.text)
+    ]
+    stored = before.findings[0]
+    assert stored.finding.model_copy(update={"quote": None}).key == stored.key
     edited = reply.model_copy(update={"text": "Bản sửa"})
     store.ingest(CommentPage(video, "fixture", "all", False, [edited]), now + timedelta(seconds=1))
     tasks.analyze_comments.call_local()

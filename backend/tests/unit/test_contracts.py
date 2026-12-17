@@ -229,7 +229,12 @@ def test_alert_finding_contract():
         category="hate",
         severity="critical",
     )
-    assert FindingInput(**sample).severity == "critical"
+    old = FindingInput(**sample)
+    assert old.severity == "critical" and old.quote is None
+    quoted = FindingInput(**sample, quote="Trích nguyên văn")
+    assert quoted.quote == "Trích nguyên văn" and quoted.key == old.key
+    with pytest.raises(ValidationError, match="string_type"):
+        FindingInput(**sample, quote=123)
     with pytest.raises(ValidationError, match="extra_forbidden"):
         FindingInput(**sample, unexpected=True)
     with pytest.raises(ValidationError, match="severity"):

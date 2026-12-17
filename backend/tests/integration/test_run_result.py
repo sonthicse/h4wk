@@ -4,7 +4,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy import text
 
-from h4wk.analysis.models import AnalysisResult
+from h4wk.alerts import service
+from h4wk.analysis.models import AnalysisEvidence, AnalysisFinding, AnalysisResult
 from h4wk.collectors.models import Normalized, Video
 from h4wk.core.db import get_engine
 from h4wk.core.types import VN_TZ
@@ -44,6 +45,38 @@ def start(catalog, run_id):
 
 def result(run_id):
     return AnalysisResult(run_id=run_id, findings=[], calls=[], question_version="t012/1")
+
+
+def test_apply_run_uses_snapshot_quote_for_comment_finding(catalog, monkeypatch):
+    monkeypatch.setattr(service, "get_engine", lambda: catalog.engine)
+    run_id = "r_comment"
+    version = start(catalog, run_id)
+    (catalog.root / f"videos/v1/runs/{run_id}").mkdir(parents=True)
+    finding = service.FindingInput(
+        source_kind="comment",
+        source_id="c",
+        location="digest",
+        content="digest",
+        entity=None,
+        category="insult",
+        severity="high",
+    )
+    analysis = result(run_id)
+    analysis.findings.append(
+        AnalysisFinding(
+            input=finding,
+            evidence_ids=["comment:p", "comment:c"],
+            evidence=[
+                AnalysisEvidence(id="comment:p", kind="comment", quote="Bình luận cha"),
+                AnalysisEvidence(id="comment:c", kind="comment", quote="Trích dẫn trong bản thu"),
+            ],
+        )
+    )
+    publish_result(catalog, analysis, complete=True, media_files=[])
+    apply_result(catalog, "v1", run_id, version)
+    stored = service.detail("v1").findings[0]
+    assert stored.key == finding.key
+    assert stored.finding.quote == "Trích dẫn trong bản thu"
 
 
 def test_publish_restart_apply_stale_discard_and_integrity(catalog, monkeypatch):

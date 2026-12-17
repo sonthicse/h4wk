@@ -83,7 +83,16 @@ def apply_result(
     result = AnalysisResult.model_validate_json(payload)
     if result.run_id != run_id:
         raise ValueError("Analysis result run mismatch")
-    findings = [item.input for item in result.findings]
+    findings = []
+    for item in result.findings:
+        finding = item.input
+        if finding.source_kind == "comment":
+            quote = next(
+                (ref.quote for ref in item.evidence if ref.id == f"comment:{finding.source_id}"),
+                None,
+            )
+            finding = finding.model_copy(update={"quote": quote})
+        findings.append(finding)
 
     def apply_alert(conn, actual_video, alert_version, *, complete):
         if actual_video != video_id:
