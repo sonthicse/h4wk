@@ -4,17 +4,20 @@ from collections import Counter
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ValidationError
 
+from h4wk.analysis.models import AnalysisFinding
 from h4wk.collectors.models import Cap, Channel, Comment, Normalized, Transcript, Video
 from h4wk.core.config import data_dir
 from h4wk.core.db import get_engine
 from h4wk.core.types import CaptureTs, Contract, NonNegInt, VnDatetime
 from h4wk.evidence.catalog import RunCatalog
-from h4wk.evidence.models import Manifest
-from h4wk.evidence.writer import list_captures
+from h4wk.evidence.models import FileEntry, Manifest
+from h4wk.evidence.run_view import read_run_evidence
+from h4wk.evidence.writer import list_captures, sha256_file
 from h4wk.jobs.pipeline import latest_findings
+from h4wk.media.run import RunEvidence
 from h4wk.media.timeline import Timeline
 
 router = APIRouter(prefix="/api/videos", tags=["videos"])
@@ -93,6 +96,136 @@ def get_catalog_video(
             _project(CatalogRun, row)
             for row in catalog.list_runs(video_id, limit=limit, offset=run_offset)
         ],
+    )
+
+
+class RunAnalysisView(Contract):
+    run_id: str
+    findings: list[AnalysisFinding]
+    question_version: str
+
+
+_RUN_PROXY = "proxy_720p.mp4"
+
+
+class CatalogRunDetail(Contract):
+    has_video: bool
+    run: CatalogRun
+    evidence: RunEvidence
+    analysis: RunAnalysisView
+    comments: list[Comment]
+
+
+@catalog_router.get(
+    "/{video_id}/runs/{run_id}",
+    responses={
+        404: {"description": "Run not found"},
+        409: {"description": "Run evidence unavailable"},
+    },
+)
+def get_catalog_run(video_id: str, run_id: str) -> CatalogRunDetail:
+    catalog, row = _published_run(video_id, run_id)
+    try:
+        view = read_run_evidence(catalog, video_id, run_id)
+    except ValueError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Run evidence is unavailable") from None
+    return CatalogRunDetail(
+        has_video=_RUN_PROXY in json.loads(row["files"]),
+        run=_project(CatalogRun, row),
+        evidence=view.evidence,
+        analysis=RunAnalysisView(
+            run_id=view.analysis.run_id,
+            findings=view.analysis.findings,
+            question_version=view.analysis.question_version,
+        ),
+        comments=view.comments,
+    )
+
+
+def _published_run(video_id: str, run_id: str) -> tuple[RunCatalog, dict]:
+    catalog = RunCatalog(get_engine(), data_dir())
+    row = catalog.get_run(video_id, run_id)
+    if row is None:
+        raise _not_found("run")
+    if row["status"] not in ("draft", "partial", "applied", "discarded"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Run evidence is unavailable")
+    return catalog, row
+
+
+@catalog_router.get(
+    "/{video_id}/runs/{run_id}/media",
+    response_class=FileResponse,
+    responses={200: {"content": {"video/mp4": {}}}, 206: {"description": "Partial video"}},
+)
+def get_run_media(video_id: str, run_id: str) -> FileResponse:
+    catalog, row = _published_run(video_id, run_id)
+    entry = json.loads(row["files"]).get(_RUN_PROXY)
+    if entry is None:
+        raise _not_found("run video")
+    root = catalog.root / "videos" / video_id / "runs" / run_id
+    path = root / _RUN_PROXY
+    try:
+        expected = FileEntry.model_validate(entry)
+        stat = path.stat()
+        # ponytail: Kiểm tra checksum mỗi yêu cầu Range; chỉ cache khi có số đo I/O.
+        if (
+            root.resolve() != root
+            or path.resolve() != path
+            or not path.is_file()
+            or stat.st_size != expected.bytes
+            or sha256_file(path) != expected.sha256
+        ):
+            raise ValueError("Invalid run video")
+    except (OSError, ValueError):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Run video is unavailable") from None
+    return FileResponse(
+        path,
+        stat_result=stat,
+        media_type="video/mp4",
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@catalog_router.get(
+    "/{video_id}/runs/{run_id}/image",
+    response_class=Response,
+    responses={200: {"content": {"image/jpeg": {}, "image/png": {}, "image/webp": {}}}},
+)
+def get_run_image(
+    video_id: str, run_id: str, evidence_id: str = Query(min_length=1, max_length=2048)
+) -> Response:
+    catalog, row = _published_run(video_id, run_id)
+    try:
+        evidence = RunEvidence.model_validate_json(
+            catalog.read_run_file(run_id, "evidence.json", video_id=video_id)
+        )
+        if (evidence.video_id, evidence.run_id, evidence.capture) != (
+            video_id,
+            run_id,
+            row["capture"],
+        ):
+            raise ValueError("Invalid evidence identity")
+        item = next((item for item in evidence.items if item.id == evidence_id), None)
+        if item is None or item.kind == "speech":
+            raise _not_found("run image")
+        mime = {
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".png": "image/png",
+            ".webp": "image/webp",
+        }.get(Path(item.frame).suffix.lower())
+        if mime is None:
+            raise _not_found("run image")
+        if item.start is None:
+            content = catalog.read_capture_image(video_id, row["capture"], item.frame)
+        else:
+            content = catalog.read_run_file(run_id, item.frame, video_id=video_id)
+    except ValueError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Run image is unavailable") from None
+    return Response(
+        content,
+        media_type=mime,
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
     )
 
 

@@ -601,6 +601,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/video-catalog/{video_id}/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Catalog Run */
+        get: operations["get_catalog_run_api_video_catalog__video_id__runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/video-catalog/{video_id}/runs/{run_id}/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Run Media */
+        get: operations["get_run_media_api_video_catalog__video_id__runs__run_id__media_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/video-catalog/{video_id}/runs/{run_id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Run Image */
+        get: operations["get_run_image_api_video_catalog__video_id__runs__run_id__image_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/videos/{video_id}/captures/{capture}": {
         parameters: {
             query?: never;
@@ -1039,6 +1090,29 @@ export interface components {
             /** Active */
             active: boolean;
         };
+        /** AnalysisEvidence */
+        AnalysisEvidence: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Quote */
+            quote?: string | null;
+            /** Start */
+            start?: number | null;
+            /** End */
+            end?: number | null;
+            /** Frame */
+            frame?: string | null;
+        };
+        /** AnalysisFinding */
+        AnalysisFinding: {
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /** Evidence */
+            evidence: components["schemas"]["AnalysisEvidence"][];
+            input: components["schemas"]["FindingInput"];
+        };
         /**
          * Cap
          * @enum {string}
@@ -1110,6 +1184,16 @@ export interface components {
             model: string;
             /** Question */
             question: string;
+        };
+        /** CatalogRunDetail */
+        CatalogRunDetail: {
+            /** Has Video */
+            has_video: boolean;
+            run: components["schemas"]["CatalogRun"];
+            evidence: components["schemas"]["RunEvidence"];
+            analysis: components["schemas"]["RunAnalysisView"];
+            /** Comments */
+            comments: components["schemas"]["Comment"][];
         };
         /** CatalogVideo */
         CatalogVideo: {
@@ -1490,6 +1574,22 @@ export interface components {
             /** T */
             t: number;
         };
+        /** FrameEvidence */
+        FrameEvidence: {
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "frame";
+            /** Frame */
+            frame: string;
+            /** Start */
+            start: number | null;
+            /** Scene */
+            scene?: number | null;
+        };
         /** FrameOcr */
         FrameOcr: {
             /** Text */
@@ -1777,6 +1877,31 @@ export interface components {
             /** Frame */
             frame?: string | null;
         };
+        /** OcrEvidence */
+        OcrEvidence: {
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "ocr";
+            /** Frame */
+            frame: string;
+            /** Start */
+            start: number | null;
+            /** Text */
+            text: string;
+            /** Bbox */
+            bbox: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Score */
+            score: number;
+        };
         /** OcrText */
         OcrText: {
             /** Text */
@@ -1867,6 +1992,31 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /** RunAnalysisView */
+        RunAnalysisView: {
+            /** Run Id */
+            run_id: string;
+            /** Findings */
+            findings: components["schemas"]["AnalysisFinding"][];
+            /** Question Version */
+            question_version: string;
+        };
+        /** RunEvidence */
+        RunEvidence: {
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: "h4wk.media-evidence/1";
+            /** Video Id */
+            video_id: string;
+            /** Capture */
+            capture: string;
+            /** Run Id */
+            run_id: string;
+            /** Items */
+            items: (components["schemas"]["SpeechEvidence"] | components["schemas"]["FrameEvidence"] | components["schemas"]["OcrEvidence"])[];
         };
         /** Segment */
         Segment: {
@@ -2017,6 +2167,22 @@ export interface components {
             priority?: {
                 [key: string]: ("ytdlp" | "youtube_api" | "supadata" | "apify" | "transcriptapi")[];
             } | null;
+        };
+        /** SpeechEvidence */
+        SpeechEvidence: {
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "speech";
+            /** Text */
+            text: string;
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
         };
         /** StatusCounts */
         StatusCounts: {
@@ -3665,6 +3831,127 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalogDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_catalog_run_api_video_catalog__video_id__runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogRunDetail"];
+                };
+            };
+            /** @description Run not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Run evidence unavailable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_media_api_video_catalog__video_id__runs__run_id__media_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": unknown;
+                };
+            };
+            /** @description Partial video */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_image_api_video_catalog__video_id__runs__run_id__image_get: {
+        parameters: {
+            query: {
+                evidence_id: string;
+            };
+            header?: never;
+            path: {
+                video_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                    "image/webp": unknown;
                 };
             };
             /** @description Validation Error */

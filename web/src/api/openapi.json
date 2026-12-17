@@ -2036,6 +2036,173 @@
         }
       }
     },
+    "/api/video-catalog/{video_id}/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "video-catalog"
+        ],
+        "summary": "Get Catalog Run",
+        "operationId": "get_catalog_run_api_video_catalog__video_id__runs__run_id__get",
+        "parameters": [
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogRunDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Run not found"
+          },
+          "409": {
+            "description": "Run evidence unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/video-catalog/{video_id}/runs/{run_id}/media": {
+      "get": {
+        "tags": [
+          "video-catalog"
+        ],
+        "summary": "Get Run Media",
+        "operationId": "get_run_media_api_video_catalog__video_id__runs__run_id__media_get",
+        "parameters": [
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "video/mp4": {}
+            }
+          },
+          "206": {
+            "description": "Partial video"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/video-catalog/{video_id}/runs/{run_id}/image": {
+      "get": {
+        "tags": [
+          "video-catalog"
+        ],
+        "summary": "Get Run Image",
+        "operationId": "get_run_image_api_video_catalog__video_id__runs__run_id__image_get",
+        "parameters": [
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "evidence_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "title": "Evidence Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/jpeg": {},
+              "image/png": {},
+              "image/webp": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/videos/{video_id}/captures/{capture}": {
       "get": {
         "tags": [
@@ -3329,6 +3496,102 @@
         ],
         "title": "AlertSummary"
       },
+      "AnalysisEvidence": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "AnalysisEvidence"
+      },
+      "AnalysisFinding": {
+        "properties": {
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Evidence Ids"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisEvidence"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Evidence"
+          },
+          "input": {
+            "$ref": "#/components/schemas/FindingInput"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence_ids",
+          "evidence",
+          "input"
+        ],
+        "title": "AnalysisFinding"
+      },
       "Cap": {
         "type": "string",
         "enum": [
@@ -3538,6 +3801,40 @@
           "question"
         ],
         "title": "CatalogRun"
+      },
+      "CatalogRunDetail": {
+        "properties": {
+          "has_video": {
+            "type": "boolean",
+            "title": "Has Video"
+          },
+          "run": {
+            "$ref": "#/components/schemas/CatalogRun"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/RunEvidence"
+          },
+          "analysis": {
+            "$ref": "#/components/schemas/RunAnalysisView"
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/Comment"
+            },
+            "type": "array",
+            "title": "Comments"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "has_video",
+          "run",
+          "evidence",
+          "analysis",
+          "comments"
+        ],
+        "title": "CatalogRunDetail"
       },
       "CatalogVideo": {
         "properties": {
@@ -4793,6 +5090,56 @@
         ],
         "title": "Frame"
       },
+      "FrameEvidence": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "frame",
+            "title": "Kind",
+            "default": "frame"
+          },
+          "frame": {
+            "type": "string",
+            "title": "Frame"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "scene": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "frame",
+          "start"
+        ],
+        "title": "FrameEvidence"
+      },
       "FrameOcr": {
         "properties": {
           "text": {
@@ -5643,6 +5990,77 @@
         ],
         "title": "Occurrence"
       },
+      "OcrEvidence": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "ocr",
+            "title": "Kind",
+            "default": "ocr"
+          },
+          "frame": {
+            "type": "string",
+            "title": "Frame"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "bbox": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox"
+          },
+          "score": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Score"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "frame",
+          "start",
+          "text",
+          "bbox",
+          "score"
+        ],
+        "title": "OcrEvidence"
+      },
       "OcrText": {
         "properties": {
           "text": {
@@ -5878,6 +6296,90 @@
           "at"
         ],
         "title": "ReviewDecision"
+      },
+      "RunAnalysisView": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisFinding"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "question_version": {
+            "type": "string",
+            "title": "Question Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "run_id",
+          "findings",
+          "question_version"
+        ],
+        "title": "RunAnalysisView"
+      },
+      "RunEvidence": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "h4wk.media-evidence/1",
+            "title": "Schema Version"
+          },
+          "video_id": {
+            "type": "string",
+            "title": "Video Id"
+          },
+          "capture": {
+            "type": "string",
+            "pattern": "^\\d{8}T\\d{6}$",
+            "title": "Capture"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "items": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SpeechEvidence"
+                },
+                {
+                  "$ref": "#/components/schemas/FrameEvidence"
+                },
+                {
+                  "$ref": "#/components/schemas/OcrEvidence"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "frame": "#/components/schemas/FrameEvidence",
+                  "ocr": "#/components/schemas/OcrEvidence",
+                  "speech": "#/components/schemas/SpeechEvidence"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "video_id",
+          "capture",
+          "run_id",
+          "items"
+        ],
+        "title": "RunEvidence"
       },
       "Segment": {
         "properties": {
@@ -6342,6 +6844,43 @@
         },
         "type": "object",
         "title": "SourcesUpdate"
+      },
+      "SpeechEvidence": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "speech",
+            "title": "Kind",
+            "default": "speech"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Start"
+          },
+          "end": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "End"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "start",
+          "end"
+        ],
+        "title": "SpeechEvidence"
       },
       "StatusCounts": {
         "properties": {

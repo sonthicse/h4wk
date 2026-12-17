@@ -814,6 +814,18 @@ def test_video_review_decision_contract():
         VideoReviewDecision.model_validate(fields | {"finding_id": "wrong"})
 
 
+def test_run_analysis_view_contract():
+    from h4wk.api.videos import RunAnalysisView
+
+    fields = {"run_id": "r_example", "findings": [], "question_version": "t012/1"}
+    assert RunAnalysisView.model_validate(fields).run_id == "r_example"
+    with pytest.raises(ValidationError) as exc:
+        RunAnalysisView.model_validate(fields | {"calls": []})
+    assert [(error["loc"], error["type"]) for error in exc.value.errors()] == [
+        (("calls",), "extra_forbidden")
+    ]
+
+
 def test_entity_description():
     entity = {"id": "e_01", "name": "Đối tượng mẫu"}
     assert Entity.model_validate(entity).description is None

@@ -38,6 +38,18 @@ export function getVideoCatalog(id: string, captureOffset: number, runOffset: nu
   return orNull(api(`/api/video-catalog/${encodeURIComponent(id)}?${params}`))
 }
 
+const catalogRunUrl = (videoId: string, runId: string) =>
+  `/api/video-catalog/${encodeURIComponent(videoId)}/runs/${encodeURIComponent(runId)}`
+
+export function getCatalogRun(videoId: string, runId: string, signal?: AbortSignal): Promise<Schemas['CatalogRunDetail']> {
+  return api(catalogRunUrl(videoId, runId), { signal })
+}
+
+export const runMediaUrl = (videoId: string, runId: string) => `${catalogRunUrl(videoId, runId)}/media`
+
+export const runImageUrl = (videoId: string, runId: string, evidenceId: string) =>
+  `${catalogRunUrl(videoId, runId)}/image?${new URLSearchParams({ evidence_id: evidenceId })}`
+
 export function getVideo(id: string): Promise<VideoDetail | null> {
   return orNull(api(vid(id)))
 }

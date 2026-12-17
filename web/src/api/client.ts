@@ -24,11 +24,12 @@ async function errorMessage(res: Response): Promise<string> {
   return `${res.status} ${res.statusText}`
 }
 
-export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+export async function api<T>(path: string, init?: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<T> {
   const body = init?.body
   const raw = body instanceof Blob
   const res = await fetch(path, {
     method: init?.method ?? 'GET',
+    signal: init?.signal,
     headers:
       body === undefined ? undefined : { 'Content-Type': raw ? body.type || 'application/octet-stream' : 'application/json' },
     body: body === undefined ? undefined : raw ? body : JSON.stringify(body),

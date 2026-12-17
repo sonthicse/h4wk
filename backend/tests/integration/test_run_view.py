@@ -11,28 +11,30 @@ from h4wk.evidence.catalog import RunCatalog
 from h4wk.evidence.models import Trigger
 from h4wk.evidence.run_view import read_run_evidence
 from h4wk.evidence.writer import CaptureWriter
-from h4wk.media.run import RunEvidence
+from h4wk.media.run import FrameEvidence, RunEvidence
 from h4wk.media.timeline import Timeline
 from h4wk.monitor.comments import CommentPage, MonitorComments
 
 
 @pytest.fixture
-def catalog(tmp_path):
-    engine = get_engine(tmp_path)
+def catalog(data_dir):
+    engine = get_engine(data_dir)
     with engine.begin() as conn:
         conn.execute(text("INSERT INTO entity_snapshots VALUES ('snapshot', '[]')"))
-    capture = CaptureWriter(
-        tmp_path / "videos/v1/captures",
+    writer = CaptureWriter(
+        data_dir / "videos/v1/captures",
         source_url="https://example.org",
         collector="system:test",
         trigger=Trigger(type="manual"),
         level="full",
         now=datetime(2025, 1, 1, tzinfo=VN_TZ),
-    ).finalize(
+    )
+    (writer.workdir("fixture") / "thumb.jpg").write_bytes(b"capture thumbnail")
+    capture = writer.finalize(
         Normalized(schema="h4wk.normalized/1", video=Video(id="v1", channel_id="c", title="title")),
         [],
     )
-    catalog = RunCatalog(engine, tmp_path)
+    catalog = RunCatalog(engine, data_dir)
     catalog.register_capture(capture)
     return catalog
 
@@ -41,7 +43,7 @@ def start(catalog, run_id):
     return catalog.start_run("v1", "20250101T000000", run_id, "snapshot", "model", "question", {})
 
 
-def publish(catalog, run_id):
+def publish(catalog, run_id, *, media=False):
     run_dir = catalog.root / "videos/v1/runs" / run_id
     run_dir.mkdir(parents=True)
     evidence = RunEvidence(
@@ -49,7 +51,12 @@ def publish(catalog, run_id):
         video_id="v1",
         capture="20250101T000000",
         run_id=run_id,
-        items=[],
+        items=[
+            FrameEvidence(id="frame:frames/01.jpg", frame="frames/01.jpg", start=2),
+            FrameEvidence(id="thumbnail:fixture", frame="sources/fixture/thumb.jpg", start=None),
+        ]
+        if media
+        else [],
     )
     timeline = Timeline(schema="h4wk.timeline/1", video_id="v1", capture="20250101T000000")
     analysis = AnalysisResult(run_id=run_id, findings=[], calls=[], question_version="test/1")
@@ -60,7 +67,60 @@ def publish(catalog, run_id):
     }
     for name, payload in files.items():
         (run_dir / name).write_text(payload, encoding="utf-8")
-    catalog.finish_run(run_id, "draft", list(files))
+    assets = []
+    if media:
+        (run_dir / "frames").mkdir()
+        (run_dir / "frames/01.jpg").write_bytes(f"image {run_id}".encode())
+        (run_dir / "proxy_720p.mp4").write_bytes(f"video {run_id}".encode())
+        assets = ["frames/01.jpg", "proxy_720p.mp4"]
+    catalog.finish_run(run_id, "draft", [*files, *assets])
+
+
+def test_opens_draft_from_video_history(catalog, client):
+    start(catalog, "r_draft")
+    publish(catalog, "r_draft")
+    history = client.get("/api/video-catalog/v1")
+    assert history.status_code == 200
+    (run,) = history.json()["runs"]
+    path = f"/api/video-catalog/v1/runs/{run['id']}"
+    opened = client.get(path)
+    assert opened.status_code == 200, opened.text
+    body = opened.json()
+    assert body["run"]["status"] == "draft"
+    assert body["analysis"]["run_id"] == body["evidence"]["run_id"] == run["id"]
+    assert client.get(path.replace("/v1/", "/v2/")).status_code == 404
+    start(catalog, "r_running")
+    assert client.get("/api/video-catalog/v1/runs/r_running").status_code == 409
+    (catalog.root / "videos/v1/runs/r_draft/evidence.json").write_text("{}", encoding="utf-8")
+    assert client.get(path).status_code == 409
+
+
+def test_run_media_stays_with_selected_run(catalog, client):
+    for run_id in ("r_one", "r_two", "r_metadata"):
+        start(catalog, run_id)
+        publish(catalog, run_id, media=run_id != "r_metadata")
+    base = "/api/video-catalog/v1/runs"
+    one = f"{base}/r_one"
+    assert client.get(one).json()["has_video"] is True
+    assert client.get(f"{base}/r_metadata").json()["has_video"] is False
+    assert client.get(f"{base}/r_metadata/media").status_code == 404
+    partial = client.get(f"{one}/media", headers={"Range": "bytes=6-10"})
+    assert partial.status_code == 206
+    assert partial.headers["content-type"] == "video/mp4"
+    assert partial.content == b"r_one"
+    assert client.get(f"{base}/r_two/media").content == b"video r_two"
+    frame = f"{one}/image?evidence_id=frame:frames/01.jpg"
+    assert client.get(frame).content == b"image r_one"
+    assert client.get(f"{one}/image?evidence_id=thumbnail:fixture").content == b"capture thumbnail"
+    assert client.get(f"{one}/image?evidence_id=../analysis.json").status_code == 404
+    assert client.get(f"{one}/media".replace("/v1/", "/v2/")).status_code == 404
+    (catalog.root / "videos/v1/runs/r_one/frames/01.jpg").write_bytes(b"tampered!!!")
+    assert client.get(frame).status_code == 409
+    (catalog.root / "videos/v1/runs/r_one/proxy_720p.mp4").write_bytes(b"video r_two")
+    assert client.get(f"{one}/media").status_code == 409
+    client.cookies.clear()
+    assert client.get(frame).status_code == 401
+    assert client.get(f"{one}/media").status_code == 401
 
 
 def test_reads_only_matching_published_run_snapshot_and_discarded_file(catalog):

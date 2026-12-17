@@ -427,6 +427,41 @@ class RunCatalog:
                 ).mappings()
             ]
 
+    def read_capture_image(self, video_id: str, capture: str, name: str) -> bytes:
+        with self.engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT path, manifest_hash FROM catalog_captures "
+                    "WHERE video_id=:video AND capture=:capture"
+                ),
+                {"video": video_id, "capture": capture},
+            ).first()
+        if row is None:
+            raise ValueError("Unknown capture")
+        root = self.root / "videos" / video_id / "captures" / capture
+        try:
+            manifest = (root / "manifest.json").resolve()
+            path = (root / name).resolve()
+            if (
+                self.root / row.path != root
+                or root.resolve() != root
+                or manifest.parent != root
+                or not path.is_relative_to(root)
+            ):
+                raise ValueError("Invalid capture image")
+            payload = manifest.read_bytes()
+            if hashlib.sha256(payload).hexdigest() != row.manifest_hash:
+                raise ValueError("Invalid capture manifest")
+            entry = Manifest.model_validate_json(payload).files.get(name)
+            if entry is None or path.stat().st_size != entry.bytes:
+                raise ValueError("Invalid capture image")
+            data = path.read_bytes()
+            if len(data) != entry.bytes or hashlib.sha256(data).hexdigest() != entry.sha256:
+                raise ValueError("Invalid capture image")
+            return data
+        except OSError as exc:
+            raise ValueError("Invalid capture image") from exc
+
     def read_capture(self, video_id: str, capture: str) -> Normalized:
         """Đọc metadata của bản thu đã đăng ký theo video và capture xác định."""
         with self.engine.connect() as conn:
