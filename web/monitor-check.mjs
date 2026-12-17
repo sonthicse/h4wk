@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 const root = new URL('.', import.meta.url).pathname
 const server = await createServer({ root, cacheDir: `${root}node_modules/.vite`, configFile: `${root}vite.config.ts`, server: { middlewareMode: true }, appType: 'custom' })
 try {
-  const { changeMonitorChannel, changeMonitorInterval, listMonitorChannels, getMonitorChannel, listCatalogVideos, channelQueryKey, channelDetailQueryKey, catalogQueryKey } = await server.ssrLoadModule('/src/api/monitor.ts')
+  const { addMonitorChannel, changeMonitorChannel, changeMonitorInterval, listMonitorChannels, getMonitorChannel, listCatalogVideos, channelQueryKey, channelDetailQueryKey, catalogQueryKey } = await server.ssrLoadModule('/src/api/monitor.ts')
   assert.deepEqual(channelQueryKey('archived', 50), ['monitor-channels', 'archived', 50])
   assert.deepEqual(channelDetailQueryKey('c1'), ['monitor-channel', 'c1'])
   assert.deepEqual(catalogQueryKey(null, 0), ['monitor-videos', null, 0])
@@ -38,6 +38,14 @@ try {
     return new Response(null, { status: 204 })
   }
   assert.equal(await changeMonitorInterval('channel/1', 'comments', 180), undefined)
+  const channelId = `UC${'a'.repeat(22)}`
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/api/monitor/channels')
+    assert.equal(options.method, 'POST')
+    assert.deepEqual(JSON.parse(options.body), { url: channelId, initial_videos: 0 })
+    return Response.json({ id: channelId, active: true }, { status: 201 })
+  }
+  assert.deepEqual(await addMonitorChannel({ url: channelId, initial_videos: 0 }), { id: channelId, active: true })
   const { collect } = await server.ssrLoadModule('/src/api/jobs.ts')
   const { default: CollectForm } = await server.ssrLoadModule('/src/components/CollectForm.tsx')
   const { createElement } = await import('react')

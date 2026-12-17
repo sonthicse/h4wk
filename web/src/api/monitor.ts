@@ -16,6 +16,10 @@ export function listMonitorChannels(scope: MonitorScope, offset: number): Promis
   return api(`/api/monitor/channels?${new URLSearchParams({ scope, offset: String(offset), limit: '50' })}`)
 }
 
+export function addMonitorChannel(body: Schemas['AddMonitorChannelBody']): Promise<MonitorChannel> {
+  return api('/api/monitor/channels', { method: 'POST', body })
+}
+
 export function getMonitorChannel(id: string): Promise<MonitorChannelDetail> {
   return api(`/api/monitor/channels/${encodeURIComponent(id)}`)
 }

@@ -898,6 +898,19 @@ def test_monitor_interval_contract():
     }
 
 
+def test_add_monitor_channel_contract():
+    from h4wk.api.monitor import AddMonitorChannelBody
+
+    valid = {"url": "UC" + "a" * 22, "initial_videos": 0}
+    assert AddMonitorChannelBody.model_validate(valid).initial_videos == 0
+    with pytest.raises(ValidationError) as exc:
+        AddMonitorChannelBody.model_validate(valid | {"initial_videos": 101, "active": False})
+    assert {(error["loc"], error["type"]) for error in exc.value.errors()} == {
+        (("initial_videos",), "less_than_equal"),
+        (("active",), "extra_forbidden"),
+    }
+
+
 def test_entity_description():
     entity = {"id": "e_01", "name": "Đối tượng mẫu"}
     assert Entity.model_validate(entity).description is None

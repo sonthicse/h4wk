@@ -111,6 +111,26 @@ def test_change_schedule_interval_preserves_current_claim_and_other_schedules(cl
     )
 
 
+def test_add_monitor_channel_without_collecting(client: TestClient):
+    channel = "UC" + "a" * 22
+    endpoint = "/api/monitor/channels"
+    data = {"url": f"https://www.youtube.com/channel/{channel}", "initial_videos": 3}
+    result = client.post(endpoint, json=data)
+    assert result.status_code == 201, result.text
+    assert result.json() == {"id": channel, "active": True}
+    detail = client.get(f"{endpoint}/{channel}").json()
+    assert [row["kind"] for row in detail["schedules"]] == list(KINDS)
+    assert all(row["interval_seconds"] > 0 and not row["running"] for row in detail["schedules"])
+    assert client.get("/api/jobs").json() == []
+    with get_engine().connect() as conn:
+        row = conn.execute(text("SELECT initialized, initial_limit FROM monitor_channels")).one()
+        assert tuple(row) == (0, 3)
+    assert client.post(endpoint, json=data | {"initial_videos": 8}).status_code == 409
+    assert client.get(f"{endpoint}/{channel}").json() == detail
+    assert client.post(endpoint, json={"url": "h4wkDemo001"}).status_code == 400
+    assert client.post(endpoint, json=data | {"initial_videos": True}).status_code == 422
+
+
 def test_monitor_read_requires_login(anon_client: TestClient):
     assert anon_client.get("/api/monitor/channels").status_code == 401
     assert anon_client.get("/api/monitor/channels/anything").status_code == 401

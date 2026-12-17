@@ -1,10 +1,11 @@
 """Lịch SQLite độc lập; khôi phục chỉ khi các worker cũ đã dừng."""
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import Engine, inspect, text
+from sqlalchemy import Connection, Engine, inspect, text
 
 KINDS = ("new_videos", "comments", "statistics")
 
@@ -68,7 +69,14 @@ class MonitorSchedule:
             """)
             )
 
-    def configure(self, channel_id: str, intervals: dict[str, int], now: datetime) -> None:
+    def configure(
+        self,
+        channel_id: str,
+        intervals: dict[str, int],
+        now: datetime,
+        *,
+        connection: Connection | None = None,
+    ) -> None:
         if (
             not channel_id
             or set(intervals) != set(KINDS)
@@ -78,7 +86,7 @@ class MonitorSchedule:
         ):
             raise ValueError("A channel and three positive intervals are required")
         timestamp = _timestamp(now)
-        with self.engine.begin() as conn:
+        with self.engine.begin() if connection is None else nullcontext(connection) as conn:
             for kind in KINDS:
                 conn.execute(
                     text("""

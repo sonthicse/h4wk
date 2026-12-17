@@ -31,6 +31,43 @@ def set_channel_active(engine: Engine, channel_id: str, active: bool, now: datet
     return True
 
 
+def _ensure_channels(engine: Engine) -> None:
+    with engine.begin() as conn:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        conn.execute(
+            text("""CREATE TABLE IF NOT EXISTS monitor_channels (
+            channel_id TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 1,
+            initialized INTEGER NOT NULL DEFAULT 0, initial_limit INTEGER)""")
+        )
+        columns = {row.name for row in conn.execute(text("PRAGMA table_info(monitor_channels)"))}
+        if "initial_limit" not in columns:
+            conn.execute(text("ALTER TABLE monitor_channels ADD COLUMN initial_limit INTEGER"))
+        conn.execute(
+            text("""CREATE TABLE IF NOT EXISTS monitor_known_videos (
+            channel_id TEXT NOT NULL, video_id TEXT NOT NULL,
+            PRIMARY KEY(channel_id, video_id))""")
+        )
+
+
+def register_channel(
+    engine: Engine, channel_id: str, intervals: dict[str, int], initial_limit: int, now: datetime
+) -> bool:
+    """Đăng ký kênh và ba lịch trong cùng giao dịch, không gọi nguồn thu."""
+    schedule = MonitorSchedule(engine)
+    MonitorStatistics(engine)
+    _ensure_channels(engine)
+    with engine.begin() as conn:
+        inserted = conn.execute(
+            text("""INSERT INTO monitor_channels(channel_id, initial_limit) VALUES (:id, :limit)
+                ON CONFLICT(channel_id) DO NOTHING"""),
+            {"id": channel_id, "limit": initial_limit},
+        )
+        if not inserted.rowcount:
+            return False
+        schedule.configure(channel_id, intervals, now, connection=conn)
+    return True
+
+
 class MonitorSync:
     """Producer phải tạo job queued bền vững có operation/step hợp lệ để worker khôi phục.
 
@@ -59,22 +96,7 @@ class MonitorSync:
         self.schedule = MonitorSchedule(engine)
         self.comments = MonitorComments(engine)
         self.statistics = MonitorStatistics(engine)
-        with engine.begin() as conn:
-            conn.execute(
-                text("""CREATE TABLE IF NOT EXISTS monitor_channels (
-                channel_id TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 1,
-                initialized INTEGER NOT NULL DEFAULT 0)""")
-            )
-            columns = {
-                row.name for row in conn.execute(text("PRAGMA table_info(monitor_channels)"))
-            }
-            if "initial_limit" not in columns:
-                conn.execute(text("ALTER TABLE monitor_channels ADD COLUMN initial_limit INTEGER"))
-            conn.execute(
-                text("""CREATE TABLE IF NOT EXISTS monitor_known_videos (
-                channel_id TEXT NOT NULL, video_id TEXT NOT NULL,
-                PRIMARY KEY(channel_id, video_id))""")
-            )
+        _ensure_channels(engine)
 
     def _discover(self, channel_id, list_videos=None):
         source = list_videos if list_videos is not None else self.list_videos

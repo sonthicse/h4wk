@@ -5,12 +5,13 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import Field
 
 from h4wk.api.alerts import ActorDep
+from h4wk.collectors.targets import TargetKind, parse_target
 from h4wk.core import audit
 from h4wk.core.db import get_engine
 from h4wk.core.types import VN_TZ, Contract, VnDatetime
 from h4wk.monitor.query import MonitorQuery
-from h4wk.monitor.schedule import update_interval
-from h4wk.monitor.sync import set_channel_active
+from h4wk.monitor.schedule import KINDS, update_interval
+from h4wk.monitor.sync import register_channel, set_channel_active
 
 router = APIRouter(prefix="/api/monitor", tags=["monitor"])
 
@@ -55,6 +56,37 @@ def list_monitor_channels(
         active=scope == "monitored", offset=offset, limit=limit
     )
     return MonitorChannelPage(items=items, total=total)
+
+
+class AddMonitorChannelBody(Contract):
+    url: str = Field(min_length=1, max_length=2048)
+    initial_videos: int = Field(default=10, strict=True, ge=0, le=100)
+
+
+@router.post(
+    "/channels",
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        400: {"description": "Invalid channel ID or URL"},
+        409: {"description": "Channel already exists"},
+    },
+)
+def add_monitor_channel(body: AddMonitorChannelBody, actor: ActorDep) -> MonitorChannel:
+    try:
+        target = parse_target(body.url)
+    except ValueError:
+        target = None
+    if target is None or target.kind != TargetKind.CHANNEL:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Enter a YouTube channel ID or a /channel/ URL"
+        )
+    # ponytail: Ba lịch bắt đầu cùng mức 2 phút; có thể chỉnh riêng sau khi thêm.
+    if not register_channel(
+        get_engine(), target.id, dict.fromkeys(KINDS, 120), body.initial_videos, datetime.now(VN_TZ)
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Channel already exists in Monitor")
+    audit.log(actor, "monitor.add", target.id, {"initial_videos": body.initial_videos})
+    return MonitorChannel(id=target.id, active=True)
 
 
 @router.get("/channels/{channel_id}", response_model=MonitorChannelDetail)

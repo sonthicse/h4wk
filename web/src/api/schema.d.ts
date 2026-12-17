@@ -339,7 +339,8 @@ export interface paths {
         /** List Monitor Channels */
         get: operations["list_monitor_channels_api_monitor_channels_get"];
         put?: never;
-        post?: never;
+        /** Add Monitor Channel */
+        post: operations["add_monitor_channel_api_monitor_channels_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1148,6 +1149,16 @@ export interface components {
         AITestResult: {
             text: components["schemas"]["TestResult"];
             image: components["schemas"]["TestResult"];
+        };
+        /** AddMonitorChannelBody */
+        AddMonitorChannelBody: {
+            /** Url */
+            url: string;
+            /**
+             * Initial Videos
+             * @default 10
+             */
+            initial_videos: number;
         };
         /** Alert */
         Alert: {
@@ -3519,6 +3530,53 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MonitorChannelPage"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_monitor_channel_api_monitor_channels_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddMonitorChannelBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorChannel"];
+                };
+            };
+            /** @description Invalid channel ID or URL */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Channel already exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

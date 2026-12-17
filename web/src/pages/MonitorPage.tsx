@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router'
-import { catalogQueryKey, changeMonitorChannel, changeMonitorInterval, channelDetailQueryKey, channelQueryKey, getMonitorChannel, listCatalogVideos, listMonitorChannels, type MonitorSchedule, type MonitorScope } from '@/api/monitor'
+import { addMonitorChannel, catalogQueryKey, changeMonitorChannel, changeMonitorInterval, channelDetailQueryKey, channelQueryKey, getMonitorChannel, listCatalogVideos, listMonitorChannels, type MonitorSchedule, type MonitorScope } from '@/api/monitor'
 import CollectForm from '@/components/CollectForm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -53,6 +53,42 @@ function ScheduleInterval({ channelId, schedule }: { channelId: string; schedule
   </form>
 }
 
+function AddChannelForm({ onAdded }: { onAdded: (id: string) => void }) {
+  const [url, setUrl] = useState('')
+  const [initial, setInitial] = useState('10')
+  const client = useQueryClient()
+  const count = Number(initial)
+  const valid = !!url.trim() && initial !== '' && Number.isInteger(count) && count >= 0 && count <= 100
+  const add = useMutation({
+    mutationFn: () => addMonitorChannel({ url: url.trim(), initial_videos: count }),
+    onSuccess: async (channel) => {
+      setUrl('')
+      onAdded(channel.id)
+      await client.invalidateQueries({ queryKey: ['monitor-channels'] })
+    },
+  })
+  return <form className="space-y-2 rounded-md border p-4" onSubmit={(event) => {
+    event.preventDefault()
+    if (valid && !add.isPending) add.mutate()
+  }}>
+    <h2 className="text-lg font-semibold">Add channel</h2>
+    <div className="flex flex-wrap items-end gap-2">
+      <div className="min-w-0 flex-1 space-y-1">
+        <Label htmlFor="monitor-channel-input">YouTube channel ID or /channel/ URL</Label>
+        <Input id="monitor-channel-input" required maxLength={2048} value={url} disabled={add.isPending} onChange={(event) => { add.reset(); setUrl(event.target.value) }} />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="monitor-initial-videos">Initial videos</Label>
+        <Input id="monitor-initial-videos" className="w-32" type="number" required min={0} max={100} step={1} value={initial} disabled={add.isPending} onChange={(event) => setInitial(event.target.value)} />
+      </div>
+      <Button type="submit" disabled={!valid || add.isPending}>{add.isPending ? 'Adding…' : 'Add channel'}</Button>
+    </div>
+    <p className="text-sm text-muted-foreground">Initial videos are queued when the first New videos sync runs. Adding a channel does not collect now.</p>
+    {add.isError && <p role="alert" className="text-sm text-destructive">{add.error.message}</p>}
+    {add.isSuccess && <p role="status" className="text-sm">Channel added to Monitor.</p>}
+  </form>
+}
+
 function ChannelAction({ id, active }: { id: string; active: boolean }) {
   const client = useQueryClient()
   const change = useMutation({
@@ -95,6 +131,16 @@ export default function MonitorPage() {
   return <div className="space-y-4">
     <h1 className="text-2xl font-semibold">Monitor</h1>
     <CollectForm />
+    <AddChannelForm onAdded={(id) => {
+      setParams((previous) => {
+        const next = new URLSearchParams(previous)
+        next.delete('scope')
+        next.delete('offset')
+        next.delete('videoOffset')
+        next.set('selected', id)
+        return next
+      })
+    }} />
     <div className="flex flex-wrap gap-2" aria-label="Channel scope">{scopes.map((item) => <Button key={item.value} size="sm" variant={scope === item.value ? 'default' : 'outline'} aria-pressed={scope === item.value} onClick={() => update('scope', item.value, true)}>{item.label}</Button>)}</div>
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(18rem,0.9fr)_minmax(0,1.4fr)]">
       <section aria-label="Channels" className="min-w-0 space-y-3">

@@ -1180,6 +1180,51 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "monitor"
+        ],
+        "summary": "Add Monitor Channel",
+        "operationId": "add_monitor_channel_api_monitor_channels_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddMonitorChannelBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorChannel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid channel ID or URL"
+          },
+          "409": {
+            "description": "Channel already exists"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/monitor/channels/{channel_id}": {
@@ -3729,6 +3774,29 @@
           "image"
         ],
         "title": "AITestResult"
+      },
+      "AddMonitorChannelBody": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url"
+          },
+          "initial_videos": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Initial Videos",
+            "default": 10
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "AddMonitorChannelBody"
       },
       "Alert": {
         "properties": {
