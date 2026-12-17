@@ -1,7 +1,8 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
-import { getJob, listJobsPage, type JobScope } from '@/api/jobs'
+import { getJob, getJobEvents, listJobsPage, type JobEventView, type JobScope } from '@/api/jobs'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 const scopes: { value: JobScope; label: string }[] = [
   { value: 'active', label: 'Active' },
@@ -10,6 +11,34 @@ const scopes: { value: JobScope; label: string }[] = [
 ]
 const statusLabel = (status: string) => ({ waiting: 'Pending', queued: 'Pending', done: 'Completed' })[status] ?? (status.charAt(0).toUpperCase() + status.slice(1))
 
+const eventViews = ['tasks', 'logs', 'errors'] as const
+const eventReason = {
+  timeout: 'Timed out', rate_limited: 'Rate limited', quota_exceeded: 'Quota exceeded',
+  provider_unavailable: 'Provider unavailable', invalid_response: 'Invalid response', unknown: 'Unknown error',
+}
+
+function JobEvents({ id, view, active }: { id: string; view: JobEventView; active: boolean }) {
+  const events = useInfiniteQuery({
+    queryKey: ['job-events', id, view],
+    initialPageParam: undefined as number | undefined,
+    queryFn: ({ pageParam, signal }) => getJobEvents(id, view, pageParam, signal),
+    getNextPageParam: (last) => last.next_before_id ?? undefined,
+    refetchInterval: active ? 15000 : false,
+  })
+  const items = events.data?.pages.flatMap((page) => page.items) ?? []
+  return <div className="space-y-3 text-sm">
+    {events.isPending && <p role="status">Loading {view}…</p>}
+    {events.isError && <div className="space-y-2"><p role="alert" className="text-destructive">Could not load {view}.</p><Button type="button" size="sm" variant="outline" onClick={() => void (events.isFetchNextPageError ? events.fetchNextPage() : events.refetch())}>Retry</Button></div>}
+    {events.data && !items.length && <p className="text-muted-foreground">{view === 'errors' ? 'No recorded errors.' : 'No events recorded for this job.'}</p>}
+    {!!items.length && <ul className="space-y-2">{items.map((event) => <li key={event.id} className="break-words rounded-md border p-3">
+      <p className="font-medium">{statusLabel(event.step)} · {statusLabel(event.state)}{event.provider && ` · ${event.provider}`}</p>
+      {event.error_code && <p>{eventReason[event.error_code]}</p>}
+      <time dateTime={event.at} className="text-muted-foreground">{event.at}</time>
+    </li>)}</ul>}
+    {events.hasNextPage && <Button type="button" size="sm" variant="outline" disabled={events.isFetching} onClick={() => void events.fetchNextPage()}>Load older events</Button>}
+  </div>
+}
+
 export default function JobsPage() {
   const [params, setParams] = useSearchParams()
   const rawScope = params.get('scope')
@@ -17,6 +46,8 @@ export default function JobsPage() {
   const rawOffset = Number(params.get('offset'))
   const offset = Number.isSafeInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0
   const selected = params.get('selected') ?? ''
+  const tab = params.get('tab')
+  const view = tab === 'tasks' || tab === 'logs' || tab === 'errors' ? tab : 'overview'
   const list = useQuery({ queryKey: ['jobs-page', scope, offset], queryFn: () => listJobsPage(scope, offset), placeholderData: keepPreviousData, refetchInterval: 15000 })
   const detail = useQuery({ queryKey: ['job', selected], queryFn: () => getJob(selected), enabled: !!selected, refetchInterval: 15000 })
 
@@ -42,7 +73,19 @@ export default function JobsPage() {
         {!selected && <p className="text-sm text-muted-foreground">Select a job to view its details.</p>}
         {selected && detail.isPending && <p className="text-sm">Loading job…</p>}
         {selected && detail.error && <p role="alert" className="text-sm text-destructive">Could not load job: {detail.error.message}</p>}
-        {selected && detail.data && <div className="space-y-3 break-words text-sm"><h2 className="text-xl font-semibold">Overview</h2><p className="break-all">Job ID: {detail.data.id}</p><p>Target: {detail.data.target}</p><p>Status: {statusLabel(detail.data.status)}</p><p>Current step: {detail.data.step || 'Not available'}</p><p>Progress: {detail.data.progress}%</p><p>Created: {detail.data.created_at}</p><p>Updated: {detail.data.updated_at}</p>{detail.data.error && <div><h3 className="font-semibold">Error</h3><p className="whitespace-pre-wrap">{detail.data.error}</p></div>}</div>}
+        {selected && detail.data && <Tabs value={view} onValueChange={(value) => update('tab', value === 'overview' ? '' : value)}>
+          <TabsList className="h-auto max-w-full flex-wrap" aria-label="Job details">
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            {eventViews.map((tab) => <TabsTrigger key={tab} value={tab}>{statusLabel(tab)}</TabsTrigger>)}
+          </TabsList>
+          <TabsContent value="overview" className="space-y-3 break-words text-sm">
+            <p className="break-all">Job ID: {detail.data.id}</p><p>Target: {detail.data.target}</p><p>Status: {statusLabel(detail.data.status)}</p><p>Current step: {detail.data.step || 'Not available'}</p><p>Progress: {detail.data.progress}%</p><p>Created: {detail.data.created_at}</p><p>Updated: {detail.data.updated_at}</p>
+            {detail.data.status === 'failed' && <Button size="sm" variant="outline" onClick={() => update('tab', 'errors')}>View recorded errors</Button>}
+          </TabsContent>
+          {eventViews.map((tab) => <TabsContent key={tab} value={tab}>
+            {view === tab && <JobEvents id={selected} view={tab} active={['waiting', 'queued', 'running'].includes(detail.data.status)} />}
+          </TabsContent>)}
+        </Tabs>}
       </section>
     </div>
   </div>

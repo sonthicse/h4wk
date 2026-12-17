@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from h4wk.core.db import JobRow, get_engine
+from h4wk.jobs.journal import append_event
 
 
 def test_jobs_page_filters_and_paginates(client: TestClient) -> None:
@@ -47,8 +48,46 @@ def test_jobs_page_filters_and_paginates(client: TestClient) -> None:
     assert len(client.get("/api/jobs").json()) == 6
 
 
+def test_job_events_filters_and_paginates(client: TestClient) -> None:
+    engine = get_engine()
+    now = datetime(2025, 1, 1, tzinfo=UTC)
+    with Session(engine) as session:
+        for id_ in ("a", "b"):
+            session.add(
+                JobRow(
+                    id=id_,
+                    target="url",
+                    video_id="v",
+                    level="full",
+                    trigger="manual",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+        session.commit()
+    first = append_event(engine, "a", "collect", "started", at=now)
+    retry = append_event(engine, "a", "collect", "retry", provider="ytdlp", error_code="timeout")
+    last = append_event(engine, "a", "collect", "completed")
+    append_event(engine, "b", "collect", "failed", error_code="unknown")
+    path = "/api/jobs/a/events"
+    page = client.get(path, params={"limit": 2}).json()
+    assert [e["id"] for e in page["items"]] == [last, retry]
+    assert page["next_before_id"] == retry
+    old = client.get(path, params={"before_id": retry}).json()
+    assert [e["id"] for e in old["items"]] == [first] and old["next_before_id"] is None
+    assert [e["id"] for e in client.get(path, params={"view": "tasks"}).json()["items"]] == [
+        last,
+        first,
+    ]
+    assert [e["id"] for e in client.get(path, params={"view": "errors"}).json()["items"]] == [retry]
+    for query in ("view=wrong", "before_id=0", "limit=101"):
+        assert client.get(f"{path}?{query}").status_code == 422
+    assert client.get("/api/jobs/missing/events").status_code == 404
+
+
 def test_jobs_page_requires_auth(anon_client: TestClient) -> None:
     assert anon_client.get("/api/jobs/page").status_code == 401
+    assert anon_client.get("/api/jobs/a/events").status_code == 401
 
 
 @pytest.mark.parametrize("query", ["scope=other", "offset=-1", "offset=x", "limit=0", "limit=101"])

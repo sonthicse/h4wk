@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 const root = new URL('.', import.meta.url).pathname
 const server = await createServer({ root, cacheDir: `${root}node_modules/.vite`, configFile: `${root}vite.config.ts`, server: { middlewareMode: true }, appType: 'custom' })
 try {
-  const { listJobsPage, getJob } = await server.ssrLoadModule('/src/api/jobs.ts')
+  const { listJobsPage, getJob, getJobEvents } = await server.ssrLoadModule('/src/api/jobs.ts')
   const requests = []
   globalThis.fetch = async (url) => {
     requests.push(url)
@@ -16,6 +16,13 @@ try {
   assert.equal(requests[1], '/api/jobs/job%2F1')
   globalThis.fetch = async () => Response.json({ detail: 'Job missing' }, { status: 404 })
   await assert.rejects(getJob('missing'), /Job missing/)
+  const { signal } = new AbortController()
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/api/jobs/job%2F1/events?view=errors&before_id=42')
+    assert.equal(options.signal, signal)
+    return Response.json({ items: [], next_before_id: null })
+  }
+  assert.deepEqual(await getJobEvents('job/1', 'errors', 42, signal), { items: [], next_before_id: null })
   console.log('Jobs API fixture checks passed')
 } finally {
   await server.close()

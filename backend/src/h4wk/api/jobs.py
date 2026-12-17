@@ -21,7 +21,7 @@ from h4wk.core.db import JobRow, as_aware, get_session
 from h4wk.core.ids import new_ulid
 from h4wk.core.types import Contract
 from h4wk.evidence.models import Manifest
-from h4wk.jobs import pipeline
+from h4wk.jobs import journal, pipeline
 
 router = APIRouter(tags=["jobs"])
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -254,6 +254,28 @@ def get_job(job_id: str, session: SessionDep) -> Job:
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found")
     return Job.of(row)
+
+
+class JobEventPage(Contract):
+    items: list[journal.JobStepEvent]
+    next_before_id: int | None
+
+
+@router.get("/api/jobs/{job_id}/events", responses={404: {"description": "Job not found"}})
+def get_job_events(
+    job_id: Annotated[str, Field(min_length=1, max_length=128)],
+    session: SessionDep,
+    view: Literal["tasks", "logs", "errors"] = "logs",
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    before_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+) -> JobEventPage:
+    if session.get(JobRow, job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found")
+    rows = journal.list_events(
+        pipeline.get_engine(), job_id, limit=limit + 1, before_id=before_id, view=view
+    )
+    items = [journal.JobStepEvent.model_validate(row) for row in rows[:limit]]
+    return JobEventPage(items=items, next_before_id=items[-1].id if len(rows) > limit else None)
 
 
 @router.get("/api/findings")

@@ -295,6 +295,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/{job_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Job Events */
+        get: operations["get_job_events_api_jobs__job_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/findings": {
         parameters: {
             query?: never;
@@ -1817,12 +1834,42 @@ export interface components {
              */
             updated_at: string;
         };
+        /** JobEventPage */
+        JobEventPage: {
+            /** Items */
+            items: components["schemas"]["JobStepEvent"][];
+            /** Next Before Id */
+            next_before_id: number | null;
+        };
         /** JobPage */
         JobPage: {
             /** Items */
             items: components["schemas"]["Job"][];
             /** Total */
             total: number;
+        };
+        /** JobStepEvent */
+        JobStepEvent: {
+            /** Id */
+            id: number;
+            /** Job Id */
+            job_id: string;
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "collect" | "media" | "analyze" | "reanalyze";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "started" | "completed" | "retry" | "failed";
+            /** Provider */
+            provider: ("youtube_api" | "ytdlp" | "supadata" | "transcriptapi" | "apify" | "jev" | "onejev") | null;
+            /** Error Code */
+            error_code: ("timeout" | "rate_limited" | "quota_exceeded" | "provider_unavailable" | "invalid_response" | "unknown") | null;
+            /** At */
+            at: string;
         };
         /** KeyBody */
         KeyBody: {
@@ -3327,6 +3374,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Job"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_job_events_api_jobs__job_id__events_get: {
+        parameters: {
+            query?: {
+                view?: "tasks" | "logs" | "errors";
+                limit?: number;
+                before_id?: number | null;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobEventPage"];
+                };
+            };
+            /** @description Job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

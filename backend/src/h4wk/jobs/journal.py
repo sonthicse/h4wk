@@ -5,7 +5,7 @@ from sqlalchemy import Engine, text
 from sqlmodel import Session
 
 from h4wk.core.db import JobRow, as_aware
-from h4wk.core.types import VN_TZ
+from h4wk.core.types import VN_TZ, Contract, NonNegInt, VnDatetime
 
 Step = Literal["collect", "media", "analyze", "reanalyze"]
 State = Literal["started", "completed", "retry", "failed"]
@@ -18,6 +18,17 @@ ErrorCode = Literal[
     "invalid_response",
     "unknown",
 ]
+
+
+class JobStepEvent(Contract):
+    id: NonNegInt
+    job_id: str
+    step: Step
+    state: State
+    provider: Provider | None
+    error_code: ErrorCode | None
+    at: VnDatetime
+
 
 _STEPS = frozenset(get_args(Step))
 _STATES = frozenset(get_args(State))
@@ -95,6 +106,7 @@ def list_events(
     *,
     limit: int = 50,
     before_id: int | None = None,
+    view: Literal["tasks", "logs", "errors"] = "logs",
 ) -> list[dict[str, object]]:
     if not isinstance(job_id, str) or not job_id or len(job_id) > 128:
         raise ValueError("Invalid job id")
@@ -108,6 +120,12 @@ def list_events(
         raise ValueError("Invalid cursor")
     _ensure_table(engine)
     condition = "job_id = :job_id"
+    if view == "tasks":
+        condition += " AND provider IS NULL AND state != 'retry'"
+    elif view == "errors":
+        condition += " AND (state IN ('failed', 'retry') OR error_code IS NOT NULL)"
+    elif view != "logs":
+        raise ValueError("Invalid job event view")
     params: dict[str, object] = {"job_id": job_id, "limit": limit}
     if before_id is not None:
         condition += " AND id < :before_id"

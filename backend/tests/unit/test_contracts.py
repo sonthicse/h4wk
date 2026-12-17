@@ -865,6 +865,27 @@ def test_run_comparison_side_contract():
     }
 
 
+def test_job_step_event_contract():
+    from h4wk.jobs.journal import JobStepEvent
+
+    fields = dict(
+        id=1,
+        job_id="j_1",
+        step="analyze",
+        state="retry",
+        provider="jev",
+        error_code="rate_limited",
+        at="2025-01-01T00:00:00+07:00",
+    )
+    assert JobStepEvent.model_validate(fields).error_code == "rate_limited"
+    with pytest.raises(ValidationError) as exc:
+        JobStepEvent.model_validate(fields | {"error_code": "raw exception", "payload": {}})
+    assert {(error["loc"], error["type"]) for error in exc.value.errors()} == {
+        (("error_code",), "literal_error"),
+        (("payload",), "extra_forbidden"),
+    }
+
+
 def test_entity_description():
     entity = {"id": "e_01", "name": "Đối tượng mẫu"}
     assert Entity.model_validate(entity).description is None

@@ -16,6 +16,8 @@ from sqlmodel import Field, Session, SQLModel, select
 
 from h4wk.analysis import faces, refimages, runner, verdict
 from h4wk.analysis.models import AnalysisResult, EntityHit, Finding
+from h4wk.analysis.providers import ProviderFailure
+from h4wk.collectors.base import QuotaExceeded
 from h4wk.collectors.models import CollectLevel, Normalized
 from h4wk.collectors.orchestrator import Orchestrator
 from h4wk.collectors.targets import Target, TargetKind, parse_target
@@ -30,7 +32,7 @@ from h4wk.evidence.catalog import RunCatalog
 from h4wk.evidence.models import Manifest, Trigger
 from h4wk.evidence.run_view import read_run_evidence
 from h4wk.evidence.writer import CAPTURE_TS_FORMAT, list_captures
-from h4wk.jobs import lanes
+from h4wk.jobs import journal, lanes
 from h4wk.jobs.queue import huey, huey_gpu
 from h4wk.jobs.run_analysis import analyze_run, read_verified_run
 from h4wk.jobs.run_media import run_media
@@ -150,7 +152,15 @@ def job_lock(job_id: str):
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def _stage(step: str, progress: int, operations: tuple[str, ...]):
+def _journal(job_id: str, step: journal.Step, state: journal.State, **fields) -> None:
+    try:
+        journal.append_event(get_engine(), job_id, step, state, **fields)
+    except Exception:
+        # Không đổi kết quả phân tích nếu bảng nhật ký tạm thời không ghi được.
+        logger.exception("Could not record job event for %s", job_id)
+
+
+def _stage(step: journal.Step, progress: int, operations: tuple[str, ...]):
     def decorate(fn):
         @wraps(fn)
         def run(job_id: str):
@@ -172,9 +182,20 @@ def _stage(step: str, progress: int, operations: tuple[str, ...]):
                         .values(status="running", step=step, progress=progress, updated_at=_now())
                     )
                     session.commit()
-                if result.rowcount != 1:
-                    return
+                    if result.rowcount != 1:
+                        return
+                    job = session.get(JobRow, job_id)
+                    assert job is not None
+                    logged_step = (
+                        "reanalyze" if step == "analyze" and job.operation == "reanalyze" else step
+                    )
+                _journal(job_id, logged_step, "started")
                 next_task = fn(job_id)
+                with Session(get_engine()) as session:
+                    updated = session.get(JobRow, job_id)
+                    completed = updated is not None and updated.status in ("queued", "done")
+                if completed:
+                    _journal(job_id, logged_step, "completed")
             if next_task:
                 next_task(job_id)
 
@@ -208,8 +229,59 @@ def _next_in_lane(job: JobRow) -> None:
         lanes.fill(job.trigger)
 
 
+def _log_ai_attempts(job: JobRow, attempts: list[dict], *, succeeded: bool) -> None:
+    step = "reanalyze" if job.operation == "reanalyze" else "analyze"
+    for i, attempt in enumerate(attempts):
+        provider = attempt.get("provider")
+        if provider not in ("jev", "onejev"):
+            continue
+        calls = attempt.get("calls") or [{}]
+        for j, call in enumerate(calls):
+            final_call = j == len(calls) - 1
+            last_attempt = i == len(attempts) - 1
+            if succeeded and last_attempt and final_call:
+                _journal(job.id, step, "completed", provider=provider)
+                continue
+            code = call.get("status")
+            reason = (
+                "rate_limited"
+                if code == 429
+                else "provider_unavailable"
+                if code is None or code >= 500
+                else "invalid_response"
+            )
+            _journal(
+                job.id,
+                step,
+                "failed" if last_attempt and final_call else "retry",
+                provider=provider,
+                error_code=reason,
+            )
+
+
 def _fail(job_id: str, step: str, e: Exception) -> None:
     job = _update(job_id, status="failed", error=f"{step}: {e}")
+    logged_step = (
+        "reanalyze"
+        if step == "analyze" and job.operation == "reanalyze"
+        else step
+        if step in ("collect", "analyze")
+        else "media"
+    )
+    if isinstance(e, ProviderFailure):
+        _log_ai_attempts(job, e.attempts, succeeded=False)
+    reason = (
+        "provider_unavailable"
+        if isinstance(e, ProviderFailure)
+        else "quota_exceeded"
+        if isinstance(e, (AnalysisQuotaError, QuotaExceeded))
+        else "timeout"
+        if isinstance(e, TimeoutError)
+        else "invalid_response"
+        if isinstance(e, ValueError)
+        else "unknown"
+    )
+    _journal(job_id, logged_step, "failed", error_code=reason)
     _event(job, "job_failed", f"Job failed for video {job.video_id} at {step}")
     audit.log(job.trigger, "job.run", job.id, {"step": step, "error": str(e)}, status="error")
     _next_in_lane(job)
@@ -292,6 +364,27 @@ def collect(job_id: str):
             )
             capture = path.name
             n = Normalized.model_validate_json((path / "normalized.json").read_text("utf-8"))
+            manifest = Manifest.model_validate_json((path / "manifest.json").read_bytes())
+            for source in manifest.sources:
+                if source.provider not in (
+                    "youtube_api",
+                    "ytdlp",
+                    "supadata",
+                    "transcriptapi",
+                    "apify",
+                ):
+                    continue
+                if source.status == "ok":
+                    _journal(job_id, "collect", "completed", provider=source.provider)
+                elif source.status in ("failed", "blocked", "quota_exceeded", "not_found"):
+                    reason = (
+                        "quota_exceeded"
+                        if source.status == "quota_exceeded"
+                        else "provider_unavailable"
+                    )
+                    _journal(
+                        job_id, "collect", "failed", provider=source.provider, error_code=reason
+                    )
             if n.video is None:
                 raise RuntimeError(f"no source returned video metadata (capture {capture})")
     except Exception as e:
@@ -611,6 +704,8 @@ def _analyze(job_id: str, *, reject_quota: bool) -> None:
         if job.ai_config and job.run_id:
             catalog = RunCatalog(get_engine(), data_dir())
             result = _analyze_v2(job, catalog)
+            for call in result.calls:
+                _log_ai_attempts(job, call.get("attempts", []), succeeded=True)
             run_id, findings, jev_error = result.run_id, result.findings, None
         else:
             run_id, findings, jev_error = analyze_capture(

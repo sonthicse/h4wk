@@ -40,7 +40,19 @@ def test_collect_analyzes_v2(client, data_dir, fake_source, monkeypatch, ai_fail
             name: {"choice": "high"} if question["type"] == "choice" else {"noul": 1}
             for name, question in questions.items()
         }
-        return providers.Result({"answers": answers}, "fake", "fixture", [])
+        return providers.Result(
+            {"answers": answers},
+            "onejev",
+            "fixture",
+            [
+                {
+                    "provider": "jev",
+                    "error": "fixture-secret",
+                    "calls": [{"status": 429, "error": "fixture-secret"}],
+                },
+                {"provider": "onejev", "calls": [{"status": 200}]},
+            ],
+        )
 
     settings = ai_settings.load()
     settings.providers[0].enabled = True
@@ -51,6 +63,21 @@ def test_collect_analyzes_v2(client, data_dir, fake_source, monkeypatch, ai_fail
     (queued,) = response.json()
     job = client.get(f"/api/jobs/{queued['id']}").json()
     assert job["status"] == ("failed" if ai_fails else "done"), job["error"]
+    response = client.get(f"/api/jobs/{job['id']}/events")
+    assert response.status_code == 200, response.text
+    events = response.json()["items"]
+    stages = {(e["step"], e["state"]) for e in events if e["provider"] is None}
+    assert {("collect", "started"), ("collect", "completed"), ("media", "completed")} <= stages
+    if ai_fails:
+        assert ("analyze", "failed") in stages
+    else:
+        assert ("analyze", "completed") in stages
+        assert any(
+            e["provider"] == "jev" and e["state"] == "retry" and e["error_code"] == "rate_limited"
+            for e in events
+        )
+        assert any(e["provider"] == "onejev" and e["state"] == "completed" for e in events)
+    assert "fixture-secret" not in response.text
     catalog = RunCatalog(get_engine(), data_dir)
     (run,) = catalog.list_runs(job["video_id"], limit=2, offset=0)
     assert (run["id"], run["capture"]) == (job["run_id"], job["capture"])
