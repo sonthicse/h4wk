@@ -154,7 +154,19 @@ def test_retry_after_and_per_call_metadata(monkeypatch):
         [
             httpx2.Response(429, headers={"Retry-After": "2"}),
             httpx2.Response(
-                200, json={"model": "x", "answers": {"safe": {"noul": 0}}, "usage": {"tokens": 3}}
+                200,
+                json={
+                    "model": "x",
+                    "answers": {"safe": {"noul": 0}},
+                    "usage": {
+                        "input_tokens": 0,
+                        "output_tokens": 3,
+                        "tokens": 3,
+                        "secret": "fake-secret",
+                        "url": "https://internal.invalid/secret",
+                        "extra": {"token": "raw"},
+                    },
+                },
             ),
         ]
     )
@@ -162,7 +174,36 @@ def test_retry_after_and_per_call_metadata(monkeypatch):
     result = ask([Provider("jev", "x", secret="fake")], {}, QUESTIONS, client=client)
     assert delays == [2]
     assert [c["status"] for c in result.attempts[0]["calls"]] == [429, 200]
-    assert result.attempts[0]["calls"][1]["usage"] == {"tokens": 3}
+    assert result.attempts[0]["calls"][1]["usage"] == {
+        "input_tokens": 0,
+        "output_tokens": 3,
+    }
+    assert result.attempts[0]["usage"] == {"input_tokens": 0, "output_tokens": 3}
+
+
+@pytest.mark.parametrize(
+    "usage,expected",
+    [
+        ({"input_tokens": False, "output_tokens": -1, "tokens": 1}, {}),
+        ({"input_tokens": 4.0, "output_tokens": 5, "tokens": float("inf")}, {"output_tokens": 5}),
+        (None, None),
+    ],
+)
+def test_usage_only_keeps_nonnegative_integer_token_fields(monkeypatch, usage, expected):
+    monkeypatch.setattr("h4wk.analysis.providers.time.sleep", lambda _: None)
+    body = json.dumps(
+        {"model": "x", "answers": {"safe": {"noul": 0}}, "usage": usage},
+        allow_nan=True,
+    )
+    response = httpx2.Response(200, content=body)
+    client = httpx2.Client(transport=httpx2.MockTransport(lambda request: response))
+    result = ask([Provider("jev", "x", secret="fake")], {}, QUESTIONS, client=client)
+    actual = result.attempts[0].get("usage")
+    assert actual == expected
+    assert result.attempts[0]["calls"][0].get("usage") == expected
+    if expected is None:
+        assert "usage" not in result.attempts[0]
+        assert "usage" not in result.attempts[0]["calls"][0]
 
 
 def test_skips_disabled_paused_and_text_only_for_image():

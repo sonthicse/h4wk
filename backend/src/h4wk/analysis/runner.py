@@ -130,7 +130,7 @@ def _analyze_context(
         {
             "provider": first.provider,
             "model": first.model,
-            "usage": first.reply.get("usage"),
+            "usage": first.attempts[-1].get("usage") if first.attempts else None,
             "attempts": first.attempts,
         }
     ]
@@ -188,7 +188,7 @@ def _analyze_context(
             {
                 "provider": second.provider,
                 "model": second.model,
-                "usage": second.reply.get("usage"),
+                "usage": second.attempts[-1].get("usage") if second.attempts else None,
                 "attempts": second.attempts,
             }
         )

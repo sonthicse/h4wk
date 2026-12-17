@@ -56,6 +56,51 @@ def answer(questions, positives=()):
     )
 
 
+def test_analysis_calls_use_sanitized_provider_usage(monkeypatch):
+    run, data, timeline = inputs()
+
+    def fake(p, s, q, **kw):
+        return Result(
+            {
+                "answers": {name: {"noul": 0} for name in q},
+                "usage": {
+                    "input_tokens": 2,
+                    "output_tokens": 0,
+                    "secret": "fake-secret",
+                    "url": "https://internal.invalid/secret",
+                },
+            },
+            "fake",
+            "test",
+            [
+                {
+                    "provider": "fake",
+                    "usage": {"input_tokens": 2, "output_tokens": 0},
+                    "calls": [{"usage": {"input_tokens": 2, "output_tokens": 0}}],
+                }
+            ],
+        )
+
+    monkeypatch.setattr(runner.providers, "ask", fake)
+    result = runner.analyze_v2(run, data, timeline, [], [], {"f1": b"jpeg"})
+    assert result.calls[0]["usage"] == {"input_tokens": 2, "output_tokens": 0}
+    assert "fake-secret" not in result.model_dump_json()
+    assert "internal.invalid" not in result.model_dump_json()
+
+
+def test_analysis_calls_usage_missing_is_null(monkeypatch):
+    run, data, timeline = inputs()
+    monkeypatch.setattr(
+        runner.providers,
+        "ask",
+        lambda p, s, q, **kw: Result(
+            {"answers": {name: {"noul": 0} for name in q}}, "fake", "test", [{}]
+        ),
+    )
+    result = runner.analyze_v2(run, data, timeline, [], [], {"f1": b"jpeg"})
+    assert result.calls[0]["usage"] is None
+
+
 def test_negative_and_failure(monkeypatch):
     run, data, timeline = inputs()
     monkeypatch.setattr(runner.providers, "ask", lambda p, s, q, **kw: answer(q))

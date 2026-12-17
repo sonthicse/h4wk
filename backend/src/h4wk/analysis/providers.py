@@ -99,6 +99,17 @@ def _delay(value, now):
     return max(0, delay) if math.isfinite(delay) else 1
 
 
+def _usage(reply):
+    usage = reply.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    return {
+        name: value
+        for name in ("input_tokens", "output_tokens")
+        if type(value := usage.get(name)) is int and value >= 0
+    }
+
+
 def ask(providers, state, questions, *, images=(), client=None, retries=2):
     attempts = []
     own_client = client is None
@@ -183,9 +194,13 @@ def ask(providers, state, questions, *, images=(), client=None, retries=2):
                         response.raise_for_status()
                         reply = response.json()
                         _validate(reply, questions)
-                        call["usage"] = reply.get("usage")
+                        usage = _usage(reply)
+                        if usage is not None:
+                            call["usage"] = usage
                         record.pop("paused_until", None)
-                        record.update(model=reply.get("model"), usage=reply.get("usage"))
+                        record.update(model=reply.get("model"))
+                        if usage is not None:
+                            record["usage"] = usage
                         return Result(reply, provider.provider, reply.get("model"), attempts)
                     except httpx2.TransportError:
                         call["error"] = "AI connection failed"
