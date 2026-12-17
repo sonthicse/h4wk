@@ -45,7 +45,6 @@ export default function App() {
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/alerts" element={<AlertsPage />} />
               <Route path="/jobs" element={<JobsPage />} />
-              <Route path="/collect" element={<Navigate to="/monitor#collect" replace />} />
               <Route path="/findings" element={<FindingsPage />} />
               <Route path="/review" element={<ReviewQueuePage />} />
               <Route path="/review/findings" element={<FindingReviewPage />} />
