@@ -23,7 +23,7 @@ export default function ReanalyzeButton({ videoIds, label }: { videoIds?: string
           ) : (
             <>
               {run.data.length} {run.data.length === 1 ? 'job' : 'jobs'} queued.{' '}
-              <Link to="/collect" className="underline">
+              <Link to="/monitor#collect" className="underline">
                 See progress
               </Link>
             </>

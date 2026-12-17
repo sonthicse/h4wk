@@ -48,7 +48,7 @@ export default function VideosPage() {
           {rows.length} of {all.length}
         </span>
         <Button asChild>
-          <Link to="/collect">Collect a video</Link>
+          <Link to="/monitor#collect">Collect a video</Link>
         </Button>
       </div>
 

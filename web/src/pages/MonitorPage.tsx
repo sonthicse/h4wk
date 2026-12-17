@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { catalogQueryKey, channelDetailQueryKey, channelQueryKey, getMonitorChannel, listCatalogVideos, listMonitorChannels, type MonitorSchedule, type MonitorScope } from '@/api/monitor'
+import CollectForm from '@/components/CollectForm'
 import { Button } from '@/components/ui/button'
 
 const scopes: { value: MonitorScope; label: string }[] = [
@@ -35,6 +36,7 @@ export default function MonitorPage() {
 
   return <div className="space-y-4">
     <h1 className="text-2xl font-semibold">Monitor</h1>
+    <CollectForm />
     <div className="flex flex-wrap gap-2" aria-label="Channel scope">{scopes.map((item) => <Button key={item.value} size="sm" variant={scope === item.value ? 'default' : 'outline'} aria-pressed={scope === item.value} onClick={() => update('scope', item.value, true)}>{item.label}</Button>)}</div>
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(18rem,0.9fr)_minmax(0,1.4fr)]">
       <section aria-label="Channels" className="min-w-0 space-y-3">

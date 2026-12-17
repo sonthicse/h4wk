@@ -23,7 +23,24 @@ try {
   assert.equal(requests[3], '/api/video-catalog?offset=0&limit=50')
   globalThis.fetch = async () => Response.json({ detail: 'Channel unavailable' }, { status: 503 })
   await assert.rejects(getMonitorChannel('missing'), /Channel unavailable/)
-  console.log('Monitor API fixture checks passed')
+  const { collect } = await server.ssrLoadModule('/src/api/jobs.ts')
+  const { default: CollectForm } = await server.ssrLoadModule('/src/components/CollectForm.tsx')
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
+  let collectRequests = 0
+  globalThis.fetch = async (url, options) => {
+    collectRequests++
+    assert.equal(url, '/api/collect')
+    assert.equal(options.method, 'POST')
+    assert.deepEqual(JSON.parse(options.body), { url: 'h4wkDemo001', level: 'metadata', force: true })
+    return Response.json([{ id: 'fixture-job' }], { status: 202 })
+  }
+  const markup = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(CollectForm)))
+  assert.match(markup, /YouTube video or playlist link or ID/)
+  assert.equal(collectRequests, 0)
+  assert.equal((await collect('h4wkDemo001', 'metadata', true))[0].id, 'fixture-job')
+  console.log('Monitor API and Collect fixture checks passed')
 } finally {
   await server.close()
 }

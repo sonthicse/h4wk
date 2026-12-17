@@ -32,8 +32,3 @@ export function checkNow(id: string): Promise<CheckResult> {
 export function listEvents(limit = 50): Promise<WatchEvent[]> {
   return api(`/api/events?limit=${limit}`)
 }
-
-export function isChannelInput(input: string): boolean {
-  const s = input.trim()
-  return /\/(@|channel\/|c\/|user\/)/.test(s) || s.startsWith('@') || /^UC[\w-]{22}$/.test(s)
-}

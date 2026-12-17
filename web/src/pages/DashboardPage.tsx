@@ -65,7 +65,7 @@ export default function DashboardPage() {
             <div className="flex flex-col gap-4">
               <StatCard label="Watched channels" value={d.channel_count} to="/watchlist" />
               <StatCard label="Videos collected" value={d.video_count} to="/videos" />
-              <StatCard label="Captures" value={d.capture_count} to="/collect" />
+              <StatCard label="Captures" value={d.capture_count} to="/monitor#collect" />
             </div>
           </div>
           <div className="min-h-0 flex-1">

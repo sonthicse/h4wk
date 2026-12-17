@@ -5,7 +5,6 @@ import AppLayout from '@/components/AppLayout'
 import RequireLogin from '@/components/RequireLogin'
 import AlertsPage from '@/pages/AlertsPage'
 import CapturePage from '@/pages/CapturePage'
-import CollectPage from '@/pages/CollectPage'
 import DashboardPage from '@/pages/DashboardPage'
 import EntitiesPage from '@/pages/EntitiesPage'
 import FindingsPage from '@/pages/FindingsPage'
@@ -46,7 +45,7 @@ export default function App() {
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/alerts" element={<AlertsPage />} />
               <Route path="/jobs" element={<JobsPage />} />
-              <Route path="/collect" element={<CollectPage />} />
+              <Route path="/collect" element={<Navigate to="/monitor#collect" replace />} />
               <Route path="/findings" element={<FindingsPage />} />
               <Route path="/review" element={<ReviewQueuePage />} />
               <Route path="/review/findings" element={<FindingReviewPage />} />

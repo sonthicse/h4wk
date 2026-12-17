@@ -8,10 +8,6 @@ export function collect(url: string, level: CollectLevel, force = false): Promis
   return api('/api/collect', { method: 'POST', body: { url, level, force } })
 }
 
-export function listJobs(): Promise<Job[]> {
-  return api('/api/jobs')
-}
-
 export function reanalyze(videoIds?: string[]): Promise<Job[]> {
   return api('/api/reanalyze', { method: 'POST', body: { video_ids: videoIds ?? null } })
 }

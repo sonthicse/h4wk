@@ -1,7 +1,6 @@
 import { Highlight, HighlightItem } from '@animate-ui/react/primitives/effects/highlight'
 import { useQuery } from '@tanstack/react-query'
 import {
-  DownloadIcon,
   EyeIcon,
   FlagIcon,
   LayoutDashboardIcon,
@@ -29,7 +28,6 @@ const nav = [
   { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboardIcon },
   { path: '/alerts', label: 'Alerts', icon: FlagIcon },
   { path: '/jobs', label: 'Jobs', icon: ListChecksIcon },
-  { path: '/collect', label: 'Collect', icon: DownloadIcon },
   { path: '/videos', label: 'Videos', icon: VideoIcon },
   { path: '/findings', label: 'Findings', icon: FlagIcon },
   { path: '/review', label: 'Review queue', icon: ListChecksIcon },
