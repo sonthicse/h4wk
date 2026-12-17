@@ -826,6 +826,18 @@ def test_run_analysis_view_contract():
     ]
 
 
+def test_apply_run_contract():
+    from h4wk.api.videos import ApplyRunBody
+
+    assert ApplyRunBody.model_validate({"expected_version": 0}).expected_version == 0
+    with pytest.raises(ValidationError) as exc:
+        ApplyRunBody.model_validate({"expected_version": -1, "run_id": "r_other"})
+    assert {(error["loc"], error["type"]) for error in exc.value.errors()} == {
+        (("expected_version",), "greater_than_equal"),
+        (("run_id",), "extra_forbidden"),
+    }
+
+
 def test_entity_description():
     entity = {"id": "e_01", "name": "Đối tượng mẫu"}
     assert Entity.model_validate(entity).description is None

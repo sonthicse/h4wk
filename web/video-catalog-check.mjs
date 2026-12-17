@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 const root = new URL('.', import.meta.url).pathname
 const server = await createServer({ root, cacheDir: `${root}node_modules/.vite`, configFile: `${root}vite.config.ts`, server: { middlewareMode: true }, appType: 'custom' })
 try {
-  const { getCatalogRun, getVideoCatalog, runImageUrl, runMediaUrl } = await server.ssrLoadModule('/src/api/videos.ts')
+  const { applyCatalogRun, discardCatalogRun, getCatalogRun, getVideoCatalog, runImageUrl, runMediaUrl } = await server.ssrLoadModule('/src/api/videos.ts')
   const fixture = { video: { id: 'test/id', title: 'Test', channel_id: null, published_at: null, current_run_id: null, version: 1 }, captures: [], runs: [] }
   globalThis.fetch = async (url) => {
     assert.equal(url, '/api/video-catalog/test%2Fid?capture_offset=50&run_offset=100&limit=50')
@@ -27,6 +27,18 @@ try {
   await assert.rejects(getCatalogRun('test/id', 'r_draft'), /Run evidence is unavailable/)
   assert.equal(runMediaUrl('test/id', 'r_two'), '/api/video-catalog/test%2Fid/runs/r_two/media')
   assert.equal(runImageUrl('test/id', 'r_one', 'frame:frames/01.jpg'), '/api/video-catalog/test%2Fid/runs/r_one/image?evidence_id=frame%3Aframes%2F01.jpg')
+  globalThis.fetch = async (url, options) => {
+    assert.equal(options.method, 'POST')
+    if (url === '/api/video-catalog/test%2Fid/runs/r_one/apply') {
+      assert.deepEqual(JSON.parse(options.body), { expected_version: 3 })
+      return Response.json({ detail: 'Video changed' }, { status: 409 })
+    }
+    assert.equal(url, '/api/video-catalog/test%2Fid/runs/r_two/discard')
+    assert.equal(options.body, undefined)
+    return new Response(null, { status: 204 })
+  }
+  await assert.rejects(applyCatalogRun('test/id', 'r_one', 3), /Video changed/)
+  assert.equal(await discardCatalogRun('test/id', 'r_two'), undefined)
   console.log('Video catalog fixture checks passed')
 } finally {
   await server.close()

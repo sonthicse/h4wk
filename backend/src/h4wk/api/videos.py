@@ -7,16 +7,20 @@ from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ValidationError
 
+from h4wk.alerts import service as alerts
 from h4wk.analysis.models import AnalysisFinding
+from h4wk.api.alerts import ActorDep
 from h4wk.collectors.models import Cap, Channel, Comment, Normalized, Transcript, Video
+from h4wk.core import audit
 from h4wk.core.config import data_dir
 from h4wk.core.db import get_engine
 from h4wk.core.types import CaptureTs, Contract, NonNegInt, VnDatetime
-from h4wk.evidence.catalog import RunCatalog
+from h4wk.evidence.catalog import Changed, RunCatalog
 from h4wk.evidence.models import FileEntry, Manifest
 from h4wk.evidence.run_view import read_run_evidence
 from h4wk.evidence.writer import list_captures, sha256_file
 from h4wk.jobs.pipeline import latest_findings
+from h4wk.jobs.run_result import apply_result, discard_result
 from h4wk.media.run import RunEvidence
 from h4wk.media.timeline import Timeline
 
@@ -227,6 +231,60 @@ def get_run_image(
         media_type=mime,
         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
     )
+
+
+class ApplyRunBody(Contract):
+    expected_version: NonNegInt
+
+
+def _draft_run(video_id: str, run_id: str) -> RunCatalog:
+    catalog = RunCatalog(get_engine(), data_dir())
+    row = catalog.get_run(video_id, run_id)
+    if row is None:
+        raise _not_found("run")
+    if row["status"] != "draft":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Run is no longer a draft")
+    return catalog
+
+
+@catalog_router.post(
+    "/{video_id}/runs/{run_id}/apply",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        404: {"description": "Run not found"},
+        409: {"description": "Run cannot be applied"},
+    },
+)
+def apply_catalog_run(video_id: str, run_id: str, body: ApplyRunBody, actor: ActorDep) -> None:
+    catalog = _draft_run(video_id, run_id)
+    try:
+        read_run_evidence(catalog, video_id, run_id)
+        apply_result(catalog, video_id, run_id, body.expected_version)
+    except (Changed, alerts.Changed):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Video, comments, or alert changed. Analyze again before applying.",
+        ) from None
+    except ValueError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Run cannot be applied") from None
+    audit.log(actor, "run.apply", run_id, {"video_id": video_id})
+
+
+@catalog_router.post(
+    "/{video_id}/runs/{run_id}/discard",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        404: {"description": "Run not found"},
+        409: {"description": "Run cannot be discarded"},
+    },
+)
+def discard_catalog_run(video_id: str, run_id: str, actor: ActorDep) -> None:
+    catalog = _draft_run(video_id, run_id)
+    try:
+        discard_result(catalog, run_id)
+    except ValueError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Run cannot be discarded") from None
+    audit.log(actor, "run.discard", run_id, {"video_id": video_id})
 
 
 _VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")

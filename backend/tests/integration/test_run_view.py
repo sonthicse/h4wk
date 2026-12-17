@@ -95,6 +95,33 @@ def test_opens_draft_from_video_history(catalog, client):
     assert client.get(path).status_code == 409
 
 
+def test_apply_and_discard_drafts_from_history(catalog, client):
+    for run_id in ("r_apply", "r_stale"):
+        start(catalog, run_id)
+        publish(catalog, run_id)
+    base = "/api/video-catalog/v1/runs"
+    apply = f"{base}/r_apply/apply"
+    assert (
+        client.post(apply.replace("/v1/", "/v2/"), json={"expected_version": 0}).status_code == 404
+    )
+    assert client.post(apply, json={"expected_version": -1}).status_code == 422
+    assert client.post(apply, json={"expected_version": 1}).status_code == 409
+    assert client.post(apply, json={"expected_version": 0}).status_code == 204
+    assert client.post(f"{base}/r_stale/apply", json={"expected_version": 1}).status_code == 409
+    assert client.post(f"{base}/r_apply/discard").status_code == 409
+    assert client.post(f"{base}/r_stale/discard").status_code == 204
+    detail = client.get("/api/video-catalog/v1").json()
+    assert (detail["video"]["current_run_id"], detail["video"]["version"]) == ("r_apply", 1)
+    assert {r["id"]: r["status"] for r in detail["runs"]} == {
+        "r_apply": "applied",
+        "r_stale": "discarded",
+    }
+    assert client.get(f"{base}/r_stale").json()["run"]["status"] == "discarded"
+    client.cookies.clear()
+    assert client.post(apply, json={"expected_version": 0}).status_code == 401
+    assert client.post(f"{base}/r_stale/discard").status_code == 401
+
+
 def test_run_media_stays_with_selected_run(catalog, client):
     for run_id in ("r_one", "r_two", "r_metadata"):
         start(catalog, run_id)

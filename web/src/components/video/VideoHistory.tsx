@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
-import { getCatalogRun, getVideoCatalog, runImageUrl, runMediaUrl } from '@/api/videos'
+import { ApiError } from '@/api/client'
+import { applyCatalogRun, discardCatalogRun, getCatalogRun, getVideoCatalog, runImageUrl, runMediaUrl } from '@/api/videos'
 import { formatTime } from '@/lib/findings'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -23,8 +24,29 @@ export function useVideoHistory(videoId: string, captureOffset: number, runOffse
 function RunDetail({ videoId, runId }: { videoId: string; runId: string }) {
   const player = useRef<HTMLVideoElement>(null)
   const [videoFailed, setVideoFailed] = useState(false)
+  const client = useQueryClient()
+  const runKey = ['video-catalog-run', videoId, runId] as const
+  const refreshRun = () => Promise.all([
+    client.invalidateQueries({ queryKey: runKey }),
+    client.invalidateQueries({ queryKey: ['video-catalog', videoId] }),
+  ])
+  const decision = useMutation({
+    mutationFn: ({ action, version }: { action: 'apply' | 'discard'; version: number }) =>
+      action === 'apply' ? applyCatalogRun(videoId, runId, version) : discardCatalogRun(videoId, runId),
+    onSuccess: async (_, { action }) => {
+      await refreshRun()
+      if (action === 'apply') await Promise.all([
+        client.invalidateQueries({ queryKey: ['alerts'] }),
+        client.invalidateQueries({ queryKey: ['alert', videoId] }),
+        client.invalidateQueries({ queryKey: ['dashboard'] }),
+      ])
+    },
+    onError: async (error) => {
+      if (error instanceof ApiError && error.status === 409) await refreshRun()
+    },
+  })
   const query = useQuery({
-    queryKey: ['video-catalog-run', videoId, runId],
+    queryKey: runKey,
     queryFn: ({ signal }) => getCatalogRun(videoId, runId, signal),
     retry: false,
   })
@@ -46,6 +68,21 @@ function RunDetail({ videoId, runId }: { videoId: string; runId: string }) {
   </>
   return <div className="space-y-3 text-sm">
     <p className="break-all">{run.id} · {run.status} · Capture: {run.capture}</p>
+    {run.status === 'draft' && <div className="flex flex-wrap gap-2">
+      <Button type="button" size="sm" disabled={decision.isPending} onClick={() => {
+        if (window.confirm('Apply this draft as the current analysis and update the alert?')) {
+          decision.mutate({ action: 'apply', version: run.base_version })
+        }
+      }}>Apply</Button>
+      <Button type="button" size="sm" variant="outline" disabled={decision.isPending} onClick={() => {
+        if (window.confirm('Discard this draft? The current analysis will not change.')) {
+          decision.mutate({ action: 'discard', version: run.base_version })
+        }
+      }}>Discard</Button>
+    </div>}
+    {decision.isPending && <p role="status">Saving run decision…</p>}
+    {decision.isError && <p role="alert" className="text-destructive">{decision.error.message}</p>}
+    {decision.isSuccess && <p role="status">{decision.variables.action === 'apply' ? 'Draft applied.' : 'Draft discarded.'}</p>}
     {hasVideo ? <>
       {/* eslint-disable-next-line jsx-a11y/media-has-caption -- lời nói có mốc thời gian trong Media evidence */}
       <video ref={player} tabIndex={0} className="aspect-video w-full rounded-md bg-black" controls playsInline preload="none" aria-label="Video for this run" src={runMediaUrl(videoId, runId)} onError={() => setVideoFailed(true)} />

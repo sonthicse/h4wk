@@ -45,6 +45,15 @@ export function getCatalogRun(videoId: string, runId: string, signal?: AbortSign
   return api(catalogRunUrl(videoId, runId), { signal })
 }
 
+export function applyCatalogRun(videoId: string, runId: string, expectedVersion: number): Promise<void> {
+  const body: Schemas['ApplyRunBody'] = { expected_version: expectedVersion }
+  return api(`${catalogRunUrl(videoId, runId)}/apply`, { method: 'POST', body })
+}
+
+export function discardCatalogRun(videoId: string, runId: string): Promise<void> {
+  return api(`${catalogRunUrl(videoId, runId)}/discard`, { method: 'POST' })
+}
+
 export const runMediaUrl = (videoId: string, runId: string) => `${catalogRunUrl(videoId, runId)}/media`
 
 export const runImageUrl = (videoId: string, runId: string, evidenceId: string) =>
