@@ -11,6 +11,7 @@ import EntitiesPage from '@/pages/EntitiesPage'
 import FindingsPage from '@/pages/FindingsPage'
 import LoginPage from '@/pages/LoginPage'
 import JobsPage from '@/pages/JobsPage'
+import MonitorPage from '@/pages/MonitorPage'
 import FindingReviewPage from '@/pages/FindingReviewPage'
 import ReviewQueuePage from '@/pages/ReviewQueuePage'
 import AIProvidersPage from '@/pages/settings/AIProvidersPage'
@@ -49,6 +50,7 @@ export default function App() {
               <Route path="/findings" element={<FindingsPage />} />
               <Route path="/review" element={<ReviewQueuePage />} />
               <Route path="/review/findings" element={<FindingReviewPage />} />
+              <Route path="/monitor" element={<MonitorPage />} />
               <Route path="/watchlist" element={<WatchlistPage />} />
               <Route path="/entities" element={<EntitiesPage />} />
               <Route path="/videos" element={<VideosPage />} />

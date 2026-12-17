@@ -6,6 +6,7 @@ import {
   FlagIcon,
   LayoutDashboardIcon,
   ListChecksIcon,
+  RadarIcon,
   SettingsIcon,
   UsersIcon,
   VideoIcon,
@@ -32,6 +33,7 @@ const nav = [
   { path: '/videos', label: 'Videos', icon: VideoIcon },
   { path: '/findings', label: 'Findings', icon: FlagIcon },
   { path: '/review', label: 'Review queue', icon: ListChecksIcon },
+  { path: '/monitor', label: 'Monitor', icon: RadarIcon },
   { path: '/watchlist', label: 'Watchlist', icon: EyeIcon },
   { path: '/entities', label: 'Entities', icon: UsersIcon },
 ]
