@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, Engine, inspect, text
 
 from h4wk.collectors.models import Comment
 from h4wk.monitor.schedule import _timestamp
@@ -30,6 +30,27 @@ class CommentClaim:
     token: str
     parent_id: str | None = None
     parent_text: str | None = None
+
+
+def observed_comments(engine: Engine, video_id: str) -> dict[str, Comment | None]:
+    """Trả cả ID không còn quan sát được để không hiện lại từ bản thu cũ."""
+    with engine.connect() as conn:
+        if not inspect(conn).has_table("monitor_comments"):
+            return {}
+        rows = conn.execute(
+            text("""SELECT c.comment_id AS id, c.parent_id, c.author_channel_id, c.author_name,
+            c.published_at, c.like_count, v.content AS text, c.observed
+            FROM monitor_comments c JOIN monitor_comment_versions v
+            USING (video_id, comment_id, version)
+            WHERE c.video_id=:video ORDER BY c.comment_id"""),
+            {"video": video_id},
+        ).mappings()
+        return {
+            row["id"]: Comment.model_validate({k: v for k, v in row.items() if k != "observed"})
+            if row["observed"]
+            else None
+            for row in rows
+        }
 
 
 class MonitorComments:

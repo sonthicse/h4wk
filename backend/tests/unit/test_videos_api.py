@@ -1,5 +1,6 @@
 import json
 import shutil
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,10 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from h4wk.analysis.models import Finding
+from h4wk.collectors.models import Comment
 from h4wk.core.db import finding_row, get_engine
+from h4wk.core.types import VN_TZ
+from h4wk.monitor.comments import CommentPage, MonitorComments
 
 SAMPLE = Path(__file__).parents[1] / "fixtures" / "captures" / "h4wkDemo001"
 CAP = "20261118T160000"
@@ -43,6 +47,29 @@ def test_timeline_transcripts_comments(client: TestClient, sample) -> None:
     assert timeline["video_id"] == VID and timeline["segments"]
     assert client.get(f"/api/videos/{VID}/transcripts").json()[0]["segments"]
     assert isinstance(client.get(f"/api/videos/{VID}/comments").json(), list)
+
+
+def test_comments_overlay_monitor_without_changing_capture(client: TestClient, sample) -> None:
+    url = f"/api/videos/{VID}/comments"
+    snapshot = client.get(url, params={"capture": CAP}).json()
+    assert snapshot
+    store = MonitorComments(get_engine())
+    now = datetime(2026, 12, 17, tzinfo=VN_TZ)
+    original = Comment.model_validate(snapshot[0])
+    edited = original.model_copy(update={"text": "Bản đã sửa", "like_count": 9})
+    reply = Comment(id="monitor-reply", text="Trả lời mới", parent_id=edited.id)
+    gone = Comment.model_validate(snapshot[1])
+    store.ingest(CommentPage(VID, "fixture", "all", True, [edited, reply, gone]), now)
+    store.ingest(
+        CommentPage(VID, "fixture", "all", True, [edited, reply]), now + timedelta(seconds=1)
+    )
+    current = {item["id"]: item for item in client.get(url).json()}
+    assert current == {
+        **{item["id"]: item for item in snapshot if item["id"] != gone.id},
+        edited.id: edited.model_dump(mode="json"),
+        reply.id: reply.model_dump(mode="json"),
+    }
+    assert client.get(url, params={"capture": CAP}).json() == snapshot
 
 
 def test_media_supports_range_and_frames(client: TestClient, sample) -> None:

@@ -26,6 +26,7 @@ from h4wk.jobs.pipeline import latest_findings
 from h4wk.jobs.run_result import apply_result, discard_result
 from h4wk.media.run import RunEvidence
 from h4wk.media.timeline import Timeline
+from h4wk.monitor.comments import observed_comments
 
 router = APIRouter(prefix="/api/videos", tags=["videos"])
 catalog_router = APIRouter(prefix="/api/video-catalog", tags=["video-catalog"])
@@ -640,11 +641,17 @@ def get_transcripts(video_id: str, capture: str | None = None) -> list[Transcrip
 @router.get("/{video_id}/comments")
 def get_comments(video_id: str, capture: str | None = None) -> list[Comment]:
     d = _video_dir(video_id)
+    comments: list[Comment] = []
     for cap in _candidates(d, capture):
         n = _normalized(d, cap)
         if n is not None and Cap.COMMENTS in n.provenance:
-            return n.comments
-    return []
+            comments = n.comments
+            break
+    if capture is not None:
+        return comments
+    current: dict[str, Comment | None] = {comment.id: comment for comment in comments}
+    current.update(observed_comments(get_engine(), video_id))
+    return [comment for comment in current.values() if comment is not None]
 
 
 @router.get("/{video_id}/media", response_class=FileResponse)
