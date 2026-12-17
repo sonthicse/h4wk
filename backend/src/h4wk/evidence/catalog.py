@@ -400,6 +400,18 @@ class RunCatalog:
                 ).mappings()
             ]
 
+    def get_run(self, video_id: str, run_id: str) -> dict | None:
+        with self.engine.connect() as conn:
+            row = (
+                conn.execute(
+                    text("SELECT * FROM catalog_runs WHERE video_id=:video AND id=:id"),
+                    {"video": video_id, "id": run_id},
+                )
+                .mappings()
+                .first()
+            )
+        return dict(row) if row is not None else None
+
     def list_runs(self, video_id: str, *, limit: int, offset: int) -> list[dict]:
         if not 1 <= limit <= 100 or offset < 0:
             raise ValueError("Invalid pagination")

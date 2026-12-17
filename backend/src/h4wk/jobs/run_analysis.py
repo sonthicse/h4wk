@@ -15,7 +15,7 @@ from h4wk.media.run import RunEvidence
 from h4wk.media.timeline import Timeline
 
 
-def _read_verified_run(
+def read_verified_run(
     run_dir: Path, capture_dir: Path, catalog: RunCatalog
 ) -> tuple[RunEvidence, Timeline]:
     expected_root = (catalog.root / "videos").resolve()
@@ -83,7 +83,7 @@ def analyze_run(
     embedder,
 ) -> AnalysisResult:
     """Dựng AnalysisResult từ snapshot của run; không gọi lại nguồn thu."""
-    evidence, timeline = _read_verified_run(run_dir, capture_dir, catalog)
+    evidence, timeline = read_verified_run(run_dir, capture_dir, catalog)
     entities, images, matches = prepare_run_images(
         evidence, capture_dir, run_dir, entity_fingerprint, embedder=embedder
     )

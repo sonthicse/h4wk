@@ -7,8 +7,13 @@ import pytest
 from fastapi.testclient import TestClient
 from pipeline_fixtures import VIDEO, SampleCollector, _immediate, fake_source  # noqa: F401
 
+from h4wk.analysis import providers
 from h4wk.analysis.models import VideoVerdict
 from h4wk.collectors import registry
+from h4wk.core import ai_settings
+from h4wk.core.db import get_engine
+from h4wk.evidence.catalog import RunCatalog
+from h4wk.evidence.run_view import read_run_evidence
 from h4wk.media import stt
 from h4wk.media.timeline import Timeline
 
@@ -23,6 +28,45 @@ def _entity(client: TestClient) -> None:
 
 def _lines(path: Path) -> list[dict]:
     return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.mark.parametrize("ai_fails", [False, True], ids=["draft", "provider-failure"])
+def test_collect_analyzes_v2(client, data_dir, fake_source, monkeypatch, ai_fails):
+    def answer(configured, _state, questions, **_kwargs):
+        assert configured[0].enabled
+        if ai_fails:
+            raise providers.ProviderFailure([])
+        answers = {
+            name: {"choice": "high"} if question["type"] == "choice" else {"noul": 1}
+            for name, question in questions.items()
+        }
+        return providers.Result({"answers": answers}, "fake", "fixture", [])
+
+    settings = ai_settings.load()
+    settings.providers[0].enabled = True
+    ai_settings.save(settings)
+    monkeypatch.setattr(providers, "ask", answer)
+    response = client.post("/api/collect", json={"url": VIDEO, "level": "metadata"})
+    assert response.status_code == 202, response.text
+    (queued,) = response.json()
+    job = client.get(f"/api/jobs/{queued['id']}").json()
+    assert job["status"] == ("failed" if ai_fails else "done"), job["error"]
+    catalog = RunCatalog(get_engine(), data_dir)
+    (run,) = catalog.list_runs(job["video_id"], limit=2, offset=0)
+    assert (run["id"], run["capture"]) == (job["run_id"], job["capture"])
+    assert run["status"] == ("failed" if ai_fails else "draft")
+    if ai_fails:
+        with pytest.raises(ValueError, match="unavailable"):
+            read_run_evidence(catalog, job["video_id"], job["run_id"])
+        return
+    captures = data_dir / "videos" / job["video_id"] / "captures"
+    assert [path.name for path in captures.iterdir() if path.is_dir()] == [job["capture"]]
+    view = read_run_evidence(catalog, job["video_id"], job["run_id"])
+    assert view.analysis.calls and view.analysis.findings
+    evidence_ids = {"metadata:title", "metadata:description"}
+    evidence_ids.update(item.id for item in view.evidence.items)
+    evidence_ids.update(f"comment:{comment.id}" for comment in view.comments)
+    assert all(set(finding.evidence_ids) <= evidence_ids for finding in view.analysis.findings)
 
 
 def test_full_flow_ends_with_findings(

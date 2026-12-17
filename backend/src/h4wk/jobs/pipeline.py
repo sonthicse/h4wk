@@ -15,21 +15,26 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Field, Session, SQLModel, select
 
 from h4wk.analysis import faces, refimages, runner, verdict
-from h4wk.analysis.models import EntityHit, Finding
+from h4wk.analysis.models import AnalysisResult, EntityHit, Finding
 from h4wk.collectors.models import CollectLevel, Normalized
 from h4wk.collectors.orchestrator import Orchestrator
 from h4wk.collectors.targets import Target, TargetKind, parse_target
-from h4wk.core import audit, events
+from h4wk.core import ai_settings, audit, events
 from h4wk.core.config import data_dir
 from h4wk.core.db import FindingRow, JobRow, finding_row, get_engine
-from h4wk.core.entities import REF_FILE, load_entities, refs_dir
+from h4wk.core.entities import REF_FILE, load_entities, refs_dir, snapshot_entities
 from h4wk.core.ids import new_ulid
 from h4wk.core.settings import load_sources
 from h4wk.core.types import VN_TZ
+from h4wk.evidence.catalog import RunCatalog
 from h4wk.evidence.models import Manifest, Trigger
+from h4wk.evidence.run_view import read_run_evidence
 from h4wk.evidence.writer import CAPTURE_TS_FORMAT, list_captures
 from h4wk.jobs import lanes
 from h4wk.jobs.queue import huey, huey_gpu
+from h4wk.jobs.run_analysis import analyze_run, read_verified_run
+from h4wk.jobs.run_media import run_media
+from h4wk.jobs.run_result import publish_result
 from h4wk.media import ocr, stt, transcripts
 from h4wk.media.enrich import enrich
 from h4wk.media.keyframes import Keyframe, extract_keyframes, select_keyframes, write_selected
@@ -384,8 +389,36 @@ def media(job_id: str):
     with Session(get_engine()) as session:
         job = session.get(JobRow, job_id)
         assert job is not None
+    catalog = None
     try:
         cap_dir = _video_dir(job) / "captures" / str(job.capture)
+        settings = (
+            ai_settings.AISettings.model_validate_json(job.ai_config)
+            if job.ai_config
+            else ai_settings.load()
+        )
+        enabled = [p for p in settings.providers if p.enabled]
+        # ponytail: Giữ Collect v1 khi chưa bật AI v2; bỏ nhánh cũ khi chuyển hẳn sang v2.
+        if enabled:
+            if job.run_id is None:
+                job = _update(
+                    job_id, run_id=f"r_{new_ulid()}", ai_config=settings.model_dump_json()
+                )
+            catalog = RunCatalog(get_engine(), data_dir())
+            saved = catalog.get_run(job.video_id, job.run_id)
+            fingerprint = saved["entity_fingerprint"] if saved else snapshot_entities()
+            run_media(
+                catalog,
+                cap_dir,
+                job.run_id,
+                fingerprint,
+                "configured-ai",
+                "t012.1",
+                {},
+                worker=_stt_worker,
+            )
+            _update(job_id, status="queued", step="analyze", progress=70)
+            return analyze
         out = _video_dir(job) / "derived" / str(job.capture)
         out.mkdir(parents=True, exist_ok=True)
         data = Normalized.model_validate_json((cap_dir / "normalized.json").read_bytes())
@@ -416,6 +449,8 @@ def media(job_id: str):
             _match(job, cap_dir, out, frames, thumbnails, timeline)
             _faces(job, cap_dir, out, frames, thumbnails, timeline)
     except Exception as e:
+        if catalog is not None:
+            _fail_v2_run(catalog, job)
         _fail(job_id, job.step or "media", e)
         return
     _update(job_id, status="queued", step="analyze", progress=70)
@@ -515,16 +550,66 @@ def reanalyze(job_id: str) -> None:
     _analyze(job_id, reject_quota=True)
 
 
+def _fail_v2_run(catalog: RunCatalog, job: JobRow) -> None:
+    try:
+        run = catalog.get_run(job.video_id, job.run_id)
+        if run is not None and run["status"] == "running":
+            catalog.finish_run(job.run_id, "failed", [])
+    except Exception:
+        logger.exception("Could not mark run %s as failed", job.run_id)
+
+
+def _analyze_v2(job: JobRow, catalog: RunCatalog) -> AnalysisResult:
+    run = catalog.get_run(job.video_id, job.run_id)
+    if run is None or run["capture"] != job.capture:
+        raise ValueError("Unknown analysis run")
+    if run["status"] == "draft":
+        return read_run_evidence(catalog, job.video_id, job.run_id).analysis
+    if run["status"] != "running":
+        raise ValueError("Analysis run is not running")
+    video_dir = _video_dir(job)
+    run_dir = video_dir / "runs" / job.run_id
+    capture_dir = video_dir / "captures" / job.capture
+    path = run_dir / "analysis.json"
+    if path.is_file():
+        # Lượt trước có thể đã ghi file nhưng chưa công bố vào catalog.
+        read_verified_run(run_dir, capture_dir, catalog)
+        result = AnalysisResult.model_validate_json(path.read_bytes())
+        if result.run_id != job.run_id:
+            raise ValueError("Analysis result does not match run")
+    else:
+        settings = ai_settings.AISettings.model_validate_json(job.ai_config)
+        result = analyze_run(
+            catalog,
+            capture_dir,
+            run_dir,
+            run["entity_fingerprint"],
+            provider_list=ai_settings.providers(settings),
+            embedder=_ref_embedder,
+        )
+    files = json.loads((run_dir / ".media-files.json").read_text(encoding="utf-8"))
+    publish_result(catalog, result, complete=True, media_files=list(files))
+    return result
+
+
 def _analyze(job_id: str, *, reject_quota: bool) -> None:
     with Session(get_engine()) as session:
         job = session.get(JobRow, job_id)
         assert job is not None
+    catalog = None
     try:
         cap = str(job.capture)
-        run_id, findings, jev_error = analyze_capture(
-            _video_dir(job), cap, reject_quota=reject_quota
-        )
+        if job.ai_config and job.run_id:
+            catalog = RunCatalog(get_engine(), data_dir())
+            result = _analyze_v2(job, catalog)
+            run_id, findings, jev_error = result.run_id, result.findings, None
+        else:
+            run_id, findings, jev_error = analyze_capture(
+                _video_dir(job), cap, reject_quota=reject_quota
+            )
     except Exception as e:
+        if catalog is not None:
+            _fail_v2_run(catalog, job)
         _fail(job_id, "analyze", e)
         return
     job = _update(job_id, status="done", step=None, progress=100, run_id=run_id)
