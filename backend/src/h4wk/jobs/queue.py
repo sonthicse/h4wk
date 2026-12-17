@@ -11,6 +11,7 @@ huey = SqliteHuey("h4wk", filename=str(_root / "queue.db"))
 huey_gpu = SqliteHuey("h4wk-gpu", filename=str(_root / "queue_gpu.db"))
 
 from h4wk.jobs import pipeline  # noqa: E402, F401
+from h4wk.monitor import tasks as monitor_tasks  # noqa: E402, F401
 from h4wk.watchlist import tasks  # noqa: E402, F401
 
 _log = logging.getLogger(__name__)

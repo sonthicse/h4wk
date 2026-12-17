@@ -221,6 +221,12 @@ def _trigger(job: JobRow) -> Trigger:
         return Trigger(
             type="watchlist", watch_item=job.trigger.removeprefix(_WATCH), event="new_video"
         )
+    if job.trigger.startswith("system:monitor:"):
+        return Trigger(
+            type="watchlist",
+            watch_item=job.trigger.removeprefix("system:monitor:"),
+            event="new_video",
+        )
     return Trigger(type="manual")
 
 
@@ -387,6 +393,10 @@ def collect(job_id: str):
                     )
             if n.video is None:
                 raise RuntimeError(f"no source returned video metadata (capture {capture})")
+        if job.trigger.startswith("system:monitor:"):
+            RunCatalog(get_engine(), data_dir()).register_capture(
+                _video_dir(job) / "captures" / capture
+            )
     except Exception as e:
         _fail(job_id, "collect", e)
         return
