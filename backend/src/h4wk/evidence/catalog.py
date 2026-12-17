@@ -415,6 +415,31 @@ class RunCatalog:
                 ).mappings()
             ]
 
+    def read_capture(self, video_id: str, capture: str) -> Normalized:
+        """Đọc metadata của bản thu đã đăng ký theo video và capture xác định."""
+        with self.engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT path, manifest_hash FROM catalog_captures "
+                    "WHERE video_id=:video AND capture=:capture"
+                ),
+                {"video": video_id, "capture": capture},
+            ).first()
+        if row is None:
+            raise ValueError("Unknown capture")
+        path = self.root / row.path
+        try:
+            if sha256_file(path / "manifest.json") != row.manifest_hash or any(
+                item.status != FileStatus.OK for item in verify(path)
+            ):
+                raise ValueError("Invalid capture files")
+            data = Normalized.model_validate_json((path / "normalized.json").read_bytes())
+        except OSError as exc:
+            raise ValueError("Invalid capture files") from exc
+        if data.video is None or data.video.id != video_id:
+            raise ValueError("Invalid capture identity")
+        return data
+
     def get_video(self, video_id: str) -> dict | None:
         with self.engine.connect() as conn:
             row = (
