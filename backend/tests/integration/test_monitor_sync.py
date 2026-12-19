@@ -269,13 +269,21 @@ def test_discovery_only_queues_new_uploads_after_initial_sync(tmp_path, legacy):
 
     def metadata(video_id):
         checked.append(video_id)
-        return Video(id=video_id, channel_id="a", title="", published_at=published.get(video_id)), "fake"
+        return Video(
+            id=video_id, channel_id="a", title="", published_at=published.get(video_id)
+        ), "fake"
 
     def make_sync():
         return MonitorSync(
-            engine, lambda: clock[0], lambda _: listed, metadata, None, None,
+            engine,
+            lambda: clock[0],
+            lambda _: listed,
+            metadata,
+            None,
+            None,
             lambda channel: (Channel(id=channel, title=""), "fake"),
-            lambda conn, channel, video: video, dispatched.append,
+            lambda conn, channel, video: video,
+            dispatched.append,
         )
 
     sync = make_sync()
@@ -290,7 +298,9 @@ def test_discovery_only_queues_new_uploads_after_initial_sync(tmp_path, legacy):
                 "initialized INTEGER, initial_limit INTEGER)"
             )
             conn.exec_driver_sql("INSERT INTO monitor_channels VALUES ('a', 1, 1, 1)")
-            conn.exec_driver_sql('CREATE TABLE jobs ("trigger" TEXT, operation TEXT, created_at TEXT)')
+            conn.exec_driver_sql(
+                'CREATE TABLE jobs ("trigger" TEXT, operation TEXT, created_at TEXT)'
+            )
             conn.exec_driver_sql(
                 "INSERT INTO jobs VALUES ('system:monitor:a', 'collect', '2025-01-08 00:00:00')"
             )

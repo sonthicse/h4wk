@@ -45,10 +45,11 @@ def _ensure_channels(engine: Engine, now: datetime) -> None:
         if "tracking_since" not in columns:
             conn.execute(text("ALTER TABLE monitor_channels ADD COLUMN tracking_since REAL"))
             if inspect(conn).has_table("jobs"):
-                # Job đầu tiên là mốc gần đúng; created_at trong SQLite lưu UTC.
+                # shortcut: Job đầu chỉ gần đúng; dùng mốc đăng ký nếu có lịch sử nhập kênh.
                 conn.execute(
                     text("""UPDATE monitor_channels SET tracking_since = (
-                        SELECT unixepoch(min(created_at), 'subsec') FROM jobs
+                        SELECT CAST(strftime('%s', substr(min(created_at), 1, 19)) AS INTEGER)
+                        FROM jobs
                         WHERE jobs."trigger" = 'system:monitor:' || monitor_channels.channel_id
                           AND operation = 'collect'
                     ) WHERE initialized = 1""")
@@ -120,11 +121,17 @@ class MonitorSync:
             FROM monitor_channels WHERE channel_id=:id""")
         with self.engine.connect() as conn:
             channel = conn.execute(lookup, params).first()
-            if not channel or not channel.active or channel.initial_limit is None and not channel.initialized:
+            if (
+                not channel
+                or not channel.active
+                or (channel.initial_limit is None and not channel.initialized)
+            ):
                 return
-            known = set(conn.execute(
-                text("SELECT video_id FROM monitor_known_videos WHERE channel_id=:id"), params
-            ).scalars())
+            known = set(
+                conn.execute(
+                    text("SELECT video_id FROM monitor_known_videos WHERE channel_id=:id"), params
+                ).scalars()
+            )
 
         ids = list(dict.fromkeys(list_videos(channel_id)))
         if any(not isinstance(item, str) or not item.strip() for item in ids):
@@ -141,7 +148,9 @@ class MonitorSync:
                 if video.id != video_id or video.channel_id != channel_id:
                     raise ValueError("Video metadata mismatch")
                 if video.published_at is not None:
-                    candidates.append((video_id, video.published_at.timestamp() >= channel.tracking_since))
+                    candidates.append(
+                        (video_id, video.published_at.timestamp() >= channel.tracking_since)
+                    )
             except Exception as exc:
                 errors.append(exc)
 
@@ -183,7 +192,8 @@ class MonitorSync:
                 text("""INSERT INTO monitor_channels (channel_id, initial_limit, tracking_since)
                     VALUES (:id, :limit, :since) ON CONFLICT(channel_id) DO UPDATE SET
                     initial_limit=excluded.initial_limit, tracking_since=excluded.tracking_since
-                    WHERE monitor_channels.initialized=0 AND monitor_channels.initial_limit IS NULL"""),
+                    WHERE monitor_channels.initialized=0
+                      AND monitor_channels.initial_limit IS NULL"""),
                 {"id": channel_id, "limit": initial_limit, "since": now.timestamp()},
             )
         if not self.source_factory:
