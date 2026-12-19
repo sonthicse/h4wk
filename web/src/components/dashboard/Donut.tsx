@@ -9,8 +9,8 @@ export default function Donut({ slices, centerLabel }: { slices: DonutSlice[]; c
   const data = total > 0 ? slices.filter((s) => s.value > 0) : [{ key: 'empty', label: 'None', value: 1, color: 'var(--muted)' }]
 
   return (
-    <div className="relative size-22 shrink-0">
-      <ChartContainer config={config} className="relative z-10 aspect-square size-22">
+    <div className="relative aspect-square w-[11.55rem] max-w-full">
+      <ChartContainer config={config} className="relative z-10 aspect-square size-full">
         <PieChart>
           {total > 0 && (
             <ChartTooltip
@@ -23,8 +23,8 @@ export default function Donut({ slices, centerLabel }: { slices: DonutSlice[]; c
             data={data}
             dataKey="value"
             nameKey="key"
-            innerRadius={30}
-            outerRadius={44}
+            innerRadius="68%"
+            outerRadius="100%"
             paddingAngle={total > 0 && data.length > 1 ? 2 : 0}
             strokeWidth={0}
             isAnimationActive={false}

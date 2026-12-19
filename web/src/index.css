@@ -117,6 +117,20 @@
     --sidebar-ring: oklch(0.556 0 0);
 }
 
+.dashboard {
+    --dashboard-series-1: #257de0;
+    --dashboard-series-2: #f47230;
+    --dashboard-series-3: #00b894;
+    --dashboard-series-4: #f2a600;
+}
+
+.dark .dashboard {
+    --dashboard-series-1: #338ced;
+    --dashboard-series-2: #e76624;
+    --dashboard-series-3: #00a888;
+    --dashboard-series-4: #d28e05;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

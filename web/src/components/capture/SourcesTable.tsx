@@ -29,7 +29,7 @@ export default function SourcesTable({ sources }: { sources: SourceCall[] }) {
               <TableHead>Started</TableHead>
               <TableHead className="text-right">Duration</TableHead>
               <TableHead>Cost</TableHead>
-              <TableHead>Error</TableHead>
+              <TableHead>Coverage</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -48,7 +48,7 @@ export default function SourcesTable({ sources }: { sources: SourceCall[] }) {
                 <TableCell>{s.started_at ? formatVnTime(s.started_at) : '—'}</TableCell>
                 <TableCell className="text-right">{s.duration_ms != null ? `${s.duration_ms} ms` : '—'}</TableCell>
                 <TableCell>{formatCost(s.cost)}</TableCell>
-                <TableCell className="max-w-xs whitespace-normal break-words text-xs text-destructive">{s.error}</TableCell>
+                <TableCell>{s.comments_complete === false ? 'Incomplete comment scan' : s.comments_complete === true ? 'Complete comment scan' : '—'}</TableCell>
               </TableRow>
             ))}
           </TableBody>

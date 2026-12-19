@@ -33,7 +33,7 @@ data/videos/<video_id>/
   runs/<run_id>/                 proxy, audio, transcripts, frames, OCR, timeline
 ```
 
-- Mọi thời điểm có múi giờ `+07:00`. Capture ghi qua thư mục tạm, tính SHA-256, chốt bằng đổi tên và khóa chỉ đọc. Không dùng lại tên đã tồn tại. Snapshot đồng bộ lưu nguồn, thời điểm và nội dung cần để tái hiện bằng chứng thay đổi, không nhân bản media. Không lưu chuỗi thời gian thống kê.
+- Mọi thời điểm có múi giờ `+07:00`. Capture ghi qua thư mục tạm, tính SHA-256, chốt bằng đổi tên và khóa chỉ đọc. Không dùng lại tên đã tồn tại. Nếu trùng giây hoặc lượt thu cũ công bố muộn, ID tăng theo thứ tự công bố; `collected_at` trong manifest vẫn giữ thời điểm thu thực tế. Snapshot đồng bộ lưu nguồn, thời điểm và nội dung cần để tái hiện bằng chứng thay đổi, không nhân bản media. Không lưu chuỗi thời gian thống kê.
 - Giữ duy nhất một video theo YouTube ID và một Alert hiện hành theo video. Phân biệt ID của nguồn, phiên bản nội dung và run. Không dùng ID ngẫu nhiên của Finding mới để nhận diện lại bằng chứng cũ; so theo nguồn, vị trí/nội dung, đối tượng và loại vi phạm. Không chuyển quyết định thủ công khi căn cứ đã đổi.
 - Run chốt đầu vào, phiên bản entity, model, bộ câu hỏi và cấu hình không chứa khóa. Ghi provider thực tế từng request. Ghi file riêng xong mới công bố tham chiếu trong giao dịch ngắn. Apply và duyệt kiểm tra phiên bản hiện hành; nếu đã đổi trả `409` để tải lại. Không để một run chậm ghi đè cập nhật bình luận mới hơn.
 - Khóa nằm trong `.env` hoặc kho secrets cục bộ quyền `0600` được ưu tiên hơn `.env`. Không ghi khóa vào DB, log, snapshot, URL, thông báo lỗi hay response. Chỉ gửi khóa tới endpoint của đúng provider. Test dùng thư mục tạm và thông tin giả.
@@ -47,7 +47,7 @@ data/videos/<video_id>/
 3. Dừng ở phản hồi hợp lệ đầu tiên. Không có vi phạm hoặc độ tin cậy thấp không phải lỗi. Phân biệt dữ liệu rỗng hợp lệ với nguồn lỗi, trả thiếu trang hoặc chỉ trả bản ghi lỗi.
 4. Hết nguồn thì báo phần thiếu, lưu lỗi và nguồn đã thử. Nếu AI thất bại, không tạo Finding từ từ điển. Không công bố kết quả trống thay cho kết quả hợp lệ cũ.
 
-**Chi phí:** khi bật Jev sau OneJev, lỗi local có thể khiến dữ liệu được gửi lên cloud và phát sinh phí. Muốn chạy thuần local hoặc benchmark một model thì chỉ bật provider đó. OneJev dùng endpoint do người dùng nhập trên cùng máy hoặc trong LAN, không tự tải hay khởi động server. Không dùng cổng `8000` trên cùng địa chỉ với API h4wk.
+**Chi phí:** khi bật Jev sau OneJev, lỗi local có thể khiến dữ liệu được gửi lên cloud và phát sinh phí. Muốn chạy thuần local hoặc benchmark một model thì chỉ bật provider đó. OneJev dùng endpoint do người dùng nhập trên cùng máy hoặc trong LAN, không tự tải hay khởi động server. Nhập đầy đủ URL POST OneJev, ví dụ `http://localhost:8000/v1/systemone`. API h4wk dùng cổng `8001` khi chạy bằng `make`.
 
 ### Nguồn thu
 

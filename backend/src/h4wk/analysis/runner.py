@@ -183,7 +183,11 @@ def _analyze_context(
                             f"Does evidence {item['id']} support the violation in {label}?"
                         ),
                     }
-        second = providers.ask(provider_list, state, questions, images=image_bytes)
+        try:
+            second = providers.ask(provider_list, state, questions, images=image_bytes)
+        except providers.ProviderFailure as exc:
+            exc.completed_calls = calls
+            raise
         calls.append(
             {
                 "provider": second.provider,

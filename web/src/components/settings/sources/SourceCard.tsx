@@ -1,12 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, CircleX } from 'lucide-react'
-import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { LoaderCircleIcon } from '@/components/animate-ui/icons/loader-circle'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Progress } from '@/components/ui/progress'
+import SettingField from '@/components/settings/SettingField'
 import { Switch } from '@/components/ui/switch'
 import { formatVnDateTime } from '@/lib/format'
 import { resumeSource, sourceLabel, testSource, type SourceInfo } from '@/api/settings'
@@ -14,15 +12,15 @@ import { resumeSource, sourceLabel, testSource, type SourceInfo } from '@/api/se
 type Props = {
   source: SourceInfo
   enabled: boolean
+  saving: boolean
   onEnabledChange: (value: boolean) => void
 
   newKey: string
   onNewKeyChange: (value: string) => void
 }
 
-export default function SourceCard({ source, enabled, onEnabledChange, newKey, onNewKeyChange }: Props) {
+export default function SourceCard({ source, enabled, saving, onEnabledChange, newKey, onNewKeyChange }: Props) {
   const queryClient = useQueryClient()
-  const [editingKey, setEditingKey] = useState(false)
   const name = sourceLabel[source.name]
 
   const test = useMutation({
@@ -30,30 +28,22 @@ export default function SourceCard({ source, enabled, onEnabledChange, newKey, o
   })
   const resume = useMutation({
     mutationFn: () => resumeSource(source.name),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sources-settings'] }),
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['sources-settings'] }),
+      queryClient.invalidateQueries({ queryKey: ['dashboard', 'sources'] }),
+    ]),
   })
 
-  const usage = source.usage
-  const unit = usage?.period === 'day' ? 'units' : 'credits'
-  const percent = usage ? Math.min(100, Math.round((usage.used / usage.limit) * 100)) : 0
-
   return (
-    <Card>
+    <Card className="min-w-0">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle className="flex flex-wrap items-center gap-2">
           {name}
-          {!enabled ? (
-            <Badge variant="outline">disabled</Badge>
-          ) : !source.implemented ? (
-            <Badge variant="outline">not implemented</Badge>
-          ) : source.status === 'paused' ? (
-            <Badge variant="destructive">paused</Badge>
-          ) : (
-            <Badge variant="secondary">active</Badge>
-          )}
+          {!source.implemented && <Badge variant="outline">Not implemented</Badge>}
+          {enabled && source.status === 'paused' && <Badge variant="destructive">Paused</Badge>}
         </CardTitle>
         <CardAction>
-          <Switch checked={enabled} onCheckedChange={onEnabledChange} aria-label={`Enable ${name}`} />
+          <Switch checked={enabled} disabled={saving} onCheckedChange={onEnabledChange} aria-label={`Enable ${name}`} />
         </CardAction>
       </CardHeader>
 
@@ -74,73 +64,19 @@ export default function SourceCard({ source, enabled, onEnabledChange, newKey, o
         )}
 
         {source.needs_key ? (
-          <div className="space-y-1.5">
-            <label htmlFor={`key-${source.name}`} className="font-medium">
-              API key
-            </label>
-            {editingKey ? (
-              <div className="flex gap-2">
-                <Input
-                  id={`key-${source.name}`}
-                  type="password"
-                  autoComplete="off"
-                  placeholder="Paste the new key"
-                  value={newKey}
-                  onChange={(e) => onNewKeyChange(e.target.value)}
-                />
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    onNewKeyChange('')
-                    setEditingKey(false)
-                  }}
-                >
-                  Cancel
-                </Button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <code id={`key-${source.name}`} className="flex-1 rounded-md border bg-muted px-3 py-1.5 font-mono">
-                  {source.key?.masked ?? 'Not set'}
-                </code>
-                <Button variant="outline" onClick={() => setEditingKey(true)}>
-                  {source.key?.masked ? 'Change key' : 'Set key'}
-                </Button>
-              </div>
-            )}
-            <p className="text-xs text-muted-foreground">
-              The saved key is never shown again. To change it, enter a new one and save.
-            </p>
-          </div>
+          <SettingField label="API key" display={newKey ? 'Unsaved key' : source.key?.masked ?? ''} value={newKey} onChange={onNewKeyChange} disabled={saving} secret />
         ) : (
           <p className="text-muted-foreground">No API key needed.</p>
         )}
 
-        {usage && (
-          <div className="space-y-1.5">
-            <div className="flex justify-between">
-              <span className="font-medium">{usage.period === 'day' ? 'Quota today' : 'Credits this month'}</span>
-              <span className="tabular-nums">
-                {usage.used.toLocaleString('en-US')} / {usage.limit.toLocaleString('en-US')} {unit}
-              </span>
-            </div>
-            <Progress value={percent} aria-label={`${name} usage`} />
-            {usage.resets_at && (
-              <p className="text-xs text-muted-foreground">Resets {formatVnDateTime(usage.resets_at)}</p>
-            )}
-          </div>
-        )}
-
         <div className="space-y-2 border-t pt-3">
-          <div className="flex items-center gap-3">
-            <Button variant="outline" size="sm" disabled={test.isPending} onClick={() => test.mutate()}>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" size="sm" disabled={saving || test.isPending} onClick={() => test.mutate()}>
               {test.isPending && <LoaderCircleIcon animate />}
-              {test.isPending ? 'Testing…' : 'Test connection'}
+              {test.isPending ? 'Testing…' : source.name === 'apify' || source.name === 'transcriptapi' ? 'Check key' : 'Test connection'}
             </Button>
             {newKey && <span className="text-xs text-muted-foreground">Tests the saved key, not the new one. Save first.</span>}
-            {(source.name === 'apify' || source.name === 'transcriptapi') && <span className="text-xs text-muted-foreground">Checks whether a key is configured; does not verify the connection.</span>}
-          </div>
-          {test.isError && <p className="text-xs text-destructive">{test.error.message}</p>}
+          {test.isError && <p role="alert" className="text-xs text-destructive">{test.error.message}</p>}
           {test.data && (
             <p
               role="status"
@@ -154,6 +90,7 @@ export default function SourceCard({ source, enabled, onEnabledChange, newKey, o
               </span>
             </p>
           )}
+          </div>
         </div>
       </CardContent>
     </Card>

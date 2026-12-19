@@ -1,21 +1,19 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { collect, type CollectLevel } from '@/api/jobs'
+import { collect } from '@/api/jobs'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 export default function CollectForm() {
   const client = useQueryClient()
   const [input, setInput] = useState('')
-  const [level, setLevel] = useState<CollectLevel>('full')
   const [force, setForce] = useState(false)
   const create = useMutation({
-    mutationFn: () => collect(input.trim(), level, force),
+    mutationFn: () => collect(input.trim(), force),
     onSuccess: () => {
       setInput('')
       setForce(false)
@@ -37,18 +35,7 @@ export default function CollectForm() {
             <Label htmlFor="collect-input">YouTube video or playlist link or ID</Label>
             <Input id="collect-input" required value={input} onChange={(event) => setInput(event.target.value)} disabled={create.isPending} />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="collect-level">Level</Label>
-            <Select value={level} onValueChange={(value) => setLevel(value as CollectLevel)} disabled={create.isPending}>
-              <SelectTrigger id="collect-level" className="w-36"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="metadata">metadata</SelectItem>
-                <SelectItem value="text">text</SelectItem>
-                <SelectItem value="full">full</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <Button type="submit" disabled={!input.trim() || create.isPending}>{create.isPending ? 'Sending…' : 'Collect'}</Button>
+          <Button type="submit" disabled={!input.trim() || create.isPending}>{create.isPending ? 'Sending…' : force ? 'Recollect' : 'Collect'}</Button>
         </div>
         <div className="flex items-center gap-2">
           <Checkbox id="collect-force" checked={force} onCheckedChange={(value) => setForce(value === true)} disabled={create.isPending} />

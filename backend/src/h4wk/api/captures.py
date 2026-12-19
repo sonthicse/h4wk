@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import FileResponse
@@ -7,9 +7,10 @@ from pydantic import BaseModel
 
 from h4wk.api.deps import current_actor
 from h4wk.api.videos import _capture, _video_dir
+from h4wk.collectors.models import Normalized
 from h4wk.core import audit
-from h4wk.core.types import VN_TZ, VnDatetime
-from h4wk.evidence.models import Manifest
+from h4wk.core.types import VN_TZ, Cap, Contract, VnDatetime
+from h4wk.evidence.models import Manifest, SourceStatus
 from h4wk.evidence.verify import FileStatus, verify
 from h4wk.evidence.writer import sha256_file
 
@@ -23,9 +24,15 @@ class CaptureFile(BaseModel):
     sha256: str
 
 
-class CaptureDetail(BaseModel):
+class CaptureCoverage(Contract):
+    what: Cap
+    status: Literal["collected", "empty", "partial", "unavailable", "not_requested", "unknown"]
+
+
+class CaptureDetail(Contract):
     manifest: Manifest
     files: list[CaptureFile]
+    coverage: list[CaptureCoverage]
 
 
 class FileResult(BaseModel):
@@ -57,7 +64,42 @@ def get_capture(video_id: str, capture: str) -> CaptureDetail:
     files = [
         CaptureFile(path=p, bytes=e.bytes, sha256=e.sha256) for p, e in sorted(m.files.items())
     ]
-    return CaptureDetail(manifest=m, files=files)
+    try:
+        data = Normalized.model_validate_json(
+            (_dir(video_id, capture) / "normalized.json").read_bytes()
+        )
+    except (OSError, ValueError):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Saved collection data is unavailable"
+        ) from None
+    coverage = []
+    for what, value in (
+        (Cap.VIDEO_METADATA, data.video),
+        (Cap.THUMBNAILS, data.thumbnails),
+        (Cap.TRANSCRIPTS, data.transcripts),
+        (Cap.COMMENTS, data.comments),
+        (Cap.MEDIA, data.media),
+    ):
+        calls = [call for call in m.sources if call.what == what]
+        successes = [call for call in calls if call.status == SourceStatus.OK]
+        if any(call.comments_complete is False for call in successes):
+            result = "partial"
+        elif value:
+            result = "collected"
+        elif successes:
+            result = (
+                "unknown"
+                if what == Cap.COMMENTS and not any(call.comments_complete for call in successes)
+                else "empty"
+            )
+        else:
+            result = "unavailable" if calls else "not_requested"
+        coverage.append(CaptureCoverage(what=what, status=result))
+    # Mã trạng thái nguồn đã đủ để giải thích lý do thử lại mà không lộ lỗi thô.
+    sources = [call.model_copy(update={"error": None}) for call in m.sources]
+    return CaptureDetail(
+        manifest=m.model_copy(update={"sources": sources}), files=files, coverage=coverage
+    )
 
 
 @router.post("/verify")

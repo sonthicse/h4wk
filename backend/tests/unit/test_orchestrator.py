@@ -45,6 +45,14 @@ class FakeCollector:
         data: dict = {"schema": "h4wk.normalized/1"}
         if cap == Cap.VIDEO_METADATA:
             data["video"] = {"id": target.id, "channel_id": "UCx", "title": f"t-{self.name}"}
+        if cap == Cap.TRANSCRIPTS:
+            data["transcripts"] = [
+                {
+                    "kind": "uploaded",
+                    "lang": "vi",
+                    "segments": [{"start": 0, "end": 1, "text": "Xin chào"}],
+                }
+            ]
         if cap == Cap.COMMENTS:
             data["comments"] = [{"id": "c1", "text": f"c-{self.name}"}]
         if cap == Cap.MEDIA:
@@ -303,3 +311,35 @@ def test_fault_injection_ytdlp_falls_back_to_supadata(
     assert n.transcripts[0].kind == "supadata_ai" and n.transcripts[0].lang == "vi"
     assert n.transcripts[0].segments
     assert n.provenance[Cap.TRANSCRIPTS] == "supadata"
+
+
+def test_concurrent_failures_suspend_provider(clock, data_dir):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from h4wk.collectors.orchestrator import SUSPEND_AFTER, SourceState
+    from h4wk.core.db import get_engine
+
+    get_engine(data_dir)
+    state = SourceState(lambda: clock.t)
+    start = Barrier(SUSPEND_AFTER)
+
+    def fail(_):
+        start.wait(timeout=5)
+        state.record("fixture", failed=True)
+
+    with ThreadPoolExecutor(SUSPEND_AFTER) as pool:
+        list(pool.map(fail, range(SUSPEND_AFTER)))
+    assert state.suspended("fixture")
+
+
+def test_empty_transcript_tries_next_source(clock, root):
+    class WithoutTranscript(FakeCollector):
+        def fetch(self, cap, target, workdir):
+            self.calls.append(cap)
+            return FetchResult(normalized=Normalized(schema="h4wk.normalized/1"))
+
+    empty = WithoutTranscript("empty", {Cap.TRANSCRIPTS})
+    fallback = FakeCollector("fallback", {Cap.TRANSCRIPTS})
+    manifest = _collect(_orch([empty, fallback], clock, root))
+    assert _calls(manifest, Cap.TRANSCRIPTS) == [("empty", "unsupported"), ("fallback", "ok")]

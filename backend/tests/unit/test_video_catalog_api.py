@@ -46,19 +46,20 @@ def test_catalog(client: TestClient, catalog: RunCatalog) -> None:
             "items"
         ] == [video]
     detail = client.get(f"/api/video-catalog/{VID}").json()
+    run = {
+        "id": "r1",
+        "capture": CAP,
+        "status": "draft",
+        "base_version": 0,
+        "model": "model",
+        "question": "question",
+        "incomplete": False,
+    }
     assert detail == {
         "video": video,
         "captures": [{"capture": CAP}],
-        "runs": [
-            {
-                "id": "r1",
-                "capture": CAP,
-                "status": "draft",
-                "base_version": 0,
-                "model": "model",
-                "question": "question",
-            }
-        ],
+        "runs": [run],
+        "latest_run": run,
     }
     detail = client.get(f"/api/video-catalog/{VID}", params={"capture_offset": 1}).json()
     assert detail["captures"] == [] and len(detail["runs"]) == 1

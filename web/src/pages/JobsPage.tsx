@@ -1,6 +1,13 @@
+import { motion, useReducedMotion } from 'motion/react'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router'
+import { useId, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import { getJob, getJobEvents, listJobsPage, type JobEventView, type JobScope } from '@/api/jobs'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { formatVnDateTime } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
@@ -11,6 +18,7 @@ const scopes: { value: JobScope; label: string }[] = [
 ]
 const statusLabel = (status: string) => ({ waiting: 'Pending', queued: 'Pending', done: 'Completed' })[status] ?? (status.charAt(0).toUpperCase() + status.slice(1))
 
+const operationNames: Record<string, string> = { collect: 'Collect', recollect: 'Recollect', analyze: 'Analyze', reanalyze: 'Reanalyze' }
 const eventViews = ['tasks', 'logs', 'errors'] as const
 const eventReason = {
   timeout: 'Timed out', rate_limited: 'Rate limited', quota_exceeded: 'Quota exceeded',
@@ -39,8 +47,20 @@ function JobEvents({ id, view, active }: { id: string; view: JobEventView; activ
   </div>
 }
 
+function JobThumbnail({ videoId }: { videoId: string }) {
+  const [failed, setFailed] = useState(false)
+  return <span className="aspect-video w-16 shrink-0 overflow-hidden rounded bg-muted">
+    {videoId && !failed && <img src={`/api/monitor/videos/${encodeURIComponent(videoId)}/thumbnail`} alt="" loading="lazy" className="size-full object-cover" onError={() => setFailed(true)} />}
+  </span>
+}
+
 export default function JobsPage() {
   const [params, setParams] = useSearchParams()
+  const filterId = useId()
+  const reducedMotion = useReducedMotion()
+  const animation = reducedMotion ? { duration: 0 } : { duration: 0.22 }
+  const queueHeading = useRef<HTMLHeadingElement>(null)
+  const opener = useRef<HTMLButtonElement>(null)
   const rawScope = params.get('scope')
   const scope: JobScope = rawScope === 'history' || rawScope === 'all' ? rawScope : 'active'
   const rawOffset = Number(params.get('offset'))
@@ -55,38 +75,74 @@ export default function JobsPage() {
     const next = new URLSearchParams(params)
     if (value) next.set(key, value); else next.delete(key)
     if (reset) { next.delete('offset'); next.delete('selected') }
+    if (reset || key === 'selected') next.delete('tab')
     setParams(next)
   }
 
-  return <div className="space-y-4"><h1 className="text-2xl font-semibold">Jobs</h1>
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(18rem,0.9fr)_minmax(0,1.4fr)]">
-      <section aria-label="Job list" className="space-y-3">
-        <div className="flex flex-wrap gap-2" aria-label="Job scope">{scopes.map((item) => <Button key={item.value} size="sm" variant={scope === item.value ? 'default' : 'outline'} aria-pressed={scope === item.value} onClick={() => update('scope', item.value, true)}>{item.label}</Button>)}</div>
-        {list.isPending && <p className="text-sm">Loading jobs…</p>}
-        {list.error && <p role="alert" className="text-sm text-destructive">Could not load jobs: {list.error.message}</p>}
-        {list.data && <><p className="text-sm text-muted-foreground">{list.data.total} jobs {list.isFetching && '· Refreshing…'}</p>
-          {list.data.items.length === 0 && <p className="text-sm text-muted-foreground">No jobs in this view.</p>}
-          <div className="space-y-2">{list.data.items.map((job) => <button key={job.id} type="button" aria-pressed={selected === job.id} className={`w-full rounded-md border p-3 text-left text-sm hover:bg-accent ${selected === job.id ? 'border-primary bg-accent' : ''}`} onClick={() => update('selected', job.id)}><span className="block break-all font-medium">{job.target || job.id}</span><span className="text-muted-foreground">{statusLabel(job.status)} · {job.step || 'No current step'}</span></button>)}</div>
-          <div className="flex gap-2"><Button variant="outline" size="sm" disabled={offset === 0 || list.isPlaceholderData} onClick={() => update('offset', String(Math.max(0, offset - 50)))}>Previous</Button><Button variant="outline" size="sm" disabled={offset + 50 >= list.data.total || list.isPlaceholderData} onClick={() => update('offset', String(offset + 50))}>Next</Button></div></>}
-      </section>
-      <section aria-label="Job details" className="min-w-0 rounded-md border p-4">
-        {!selected && <p className="text-sm text-muted-foreground">Select a job to view its details.</p>}
+  return <Card className="min-w-0">
+    <CardHeader><CardTitle><h1 ref={queueHeading} tabIndex={-1}>Job queue</h1></CardTitle>
+      <CardDescription>{list.data && !list.isPlaceholderData ? `${list.data.total} jobs` : 'Processing jobs'}</CardDescription>
+    </CardHeader>
+    <CardContent className="space-y-3">
+      <div role="group" aria-label="Job scope" className="inline-flex flex-wrap gap-1 rounded-md border p-1">{scopes.map(item => <Button key={item.value} size="sm" variant="ghost" className="relative isolate aria-pressed:hover:bg-transparent" aria-pressed={scope === item.value} onClick={() => update('scope', item.value, true)}>{scope === item.value && <motion.span aria-hidden="true" layoutId={filterId} transition={animation} className="absolute inset-0 -z-10 rounded-md bg-accent" />}{item.label}</Button>)}</div>
+      {(list.isPending || list.isPlaceholderData) && <p role="status" className="text-sm">Loading jobs…</p>}
+      {list.error && <p role="alert" className="text-sm text-destructive">Could not load jobs: {list.error.message}</p>}
+      {list.data && !list.isPlaceholderData && <>
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Job queue table">
+          <Table className="min-w-[44rem]">
+            <TableHeader><TableRow>{['Name', 'Type', 'Target', 'Status', 'Progress', 'Time (UTC+7)', 'Action'].map(title => <TableHead key={title} scope="col" className={title === 'Target' ? 'w-full' : undefined}>{title}</TableHead>)}</TableRow></TableHeader>
+            <TableBody>
+              {list.data.items.length === 0 && <TableRow highlight={false}><TableCell colSpan={7} className="py-6 text-center text-muted-foreground">No jobs in this view.</TableCell></TableRow>}
+              {list.data.items.map(job => {
+                const name = operationNames[job.operation ?? ''] ?? (job.operation ? statusLabel(job.operation) : 'Job')
+                const target = job.video_title || job.target || job.video_id || job.id
+                const type = job.operation === 'analyze' || job.operation === 'reanalyze' ? 'Video analysis' : job.operation === 'collect' || job.operation === 'recollect' ? 'Data collection' : '—'
+                return <TableRow key={job.id} data-state={selected === job.id ? 'selected' : undefined}>
+                  <TableCell className="font-medium">{name}{job.step && <span className="block text-xs font-normal text-muted-foreground">{statusLabel(job.step)}</span>}</TableCell>
+                  <TableCell className="w-px">{type}</TableCell>
+                  <TableCell className="w-full whitespace-normal"><div className="flex min-w-48 items-center gap-2"><JobThumbnail key={job.video_id} videoId={job.video_id} /><span className="min-w-0 break-words">{target}</span></div></TableCell>
+                  <TableCell><Badge variant={job.status === 'failed' ? 'destructive' : 'secondary'}>{statusLabel(job.status)}</Badge></TableCell>
+                  <TableCell className="tabular-nums">{job.progress}%</TableCell>
+                  <TableCell className="w-px"><time dateTime={job.created_at}>{formatVnDateTime(job.created_at)}</time></TableCell>
+                  <TableCell><Button type="button" size="sm" variant="outline" aria-haspopup="dialog" aria-label={`View ${name} job for ${target}`} onClick={event => { opener.current = event.currentTarget; update('selected', job.id) }}>View</Button></TableCell>
+                </TableRow>
+              })}
+            </TableBody>
+          </Table>
+        </div>
+        {(offset > 0 || list.data.total > 50) && <div className="flex gap-2"><Button variant="outline" size="sm" disabled={offset === 0} onClick={() => update('offset', String(Math.max(0, offset - 50)))}>Previous</Button><Button variant="outline" size="sm" disabled={offset + 50 >= list.data.total} onClick={() => update('offset', String(offset + 50))}>Next</Button></div>}
+      </>}
+    </CardContent>
+    <Sheet open={!!selected} onOpenChange={open => { if (!open) update('selected', '') }}>
+      <SheetContent className="w-full! max-w-full! overflow-y-auto sm:max-w-lg!" onCloseAutoFocus={event => {
+        event.preventDefault()
+        const target = opener.current?.isConnected ? opener.current : queueHeading.current
+        target?.focus()
+      }}>
+        <SheetHeader className="pr-12"><SheetTitle>Job details</SheetTitle><SheetDescription>Inspect job progress, tasks, logs, and errors.</SheetDescription></SheetHeader>
+        <div className="px-4 pb-4">
         {selected && detail.isPending && <p className="text-sm">Loading job…</p>}
         {selected && detail.error && <p role="alert" className="text-sm text-destructive">Could not load job: {detail.error.message}</p>}
         {selected && detail.data && <Tabs value={view} onValueChange={(value) => update('tab', value === 'overview' ? '' : value)}>
           <TabsList className="h-auto max-w-full flex-wrap" aria-label="Job details">
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            {eventViews.map((tab) => <TabsTrigger key={tab} value={tab}>{statusLabel(tab)}</TabsTrigger>)}
+            {(['overview', ...eventViews] as const).map(tab => <TabsTrigger key={tab} value={tab} className="isolate data-active:bg-transparent! data-active:shadow-none dark:data-active:border-transparent!">
+              {view === tab && <motion.span aria-hidden="true" layoutId={`${filterId}-details`} transition={animation} className="absolute inset-0 -z-10 rounded-md bg-background shadow-sm dark:bg-input/30" />}
+              {statusLabel(tab)}
+            </TabsTrigger>)}
           </TabsList>
           <TabsContent value="overview" className="space-y-3 break-words text-sm">
-            <p className="break-all">Job ID: {detail.data.id}</p><p>Target: {detail.data.target}</p><p>Status: {statusLabel(detail.data.status)}</p><p>Current step: {detail.data.step || 'Not available'}</p><p>Progress: {detail.data.progress}%</p><p>Created: {detail.data.created_at}</p><p>Updated: {detail.data.updated_at}</p>
+            <p className="break-all">Job ID: {detail.data.id}</p><p>Target: {detail.data.target}</p>{detail.data.operation && <p>Operation: {statusLabel(detail.data.operation)}</p>}<p>Status: {statusLabel(detail.data.status)}</p><p>Current step: {detail.data.step || 'Not available'}</p><p>Progress: {detail.data.progress}%</p><p>Created: {formatVnDateTime(detail.data.created_at)}</p><p>Updated: {formatVnDateTime(detail.data.updated_at)}</p>
+            {detail.data.capture && <p><Link className="underline" to={`/videos/${encodeURIComponent(detail.data.video_id)}/captures/${encodeURIComponent(detail.data.capture)}`}>Open capture and collection coverage</Link></p>}
+            {detail.data.run_id && detail.data.status === 'done' && <p><Link className="underline" to={`/videos/${encodeURIComponent(detail.data.video_id)}?${new URLSearchParams({ run: detail.data.run_id, return: `/jobs?${params}` })}#run-evidence`}>Open analysis run</Link></p>}
+            {detail.data.analysis_job_id && <p><Link className="underline" to={`/jobs?${new URLSearchParams({ scope: 'all', selected: detail.data.analysis_job_id })}`}>Open separate Analyze job</Link></p>}
             {detail.data.status === 'failed' && <Button size="sm" variant="outline" onClick={() => update('tab', 'errors')}>View recorded errors</Button>}
           </TabsContent>
           {eventViews.map((tab) => <TabsContent key={tab} value={tab}>
             {view === tab && <JobEvents id={selected} view={tab} active={['waiting', 'queued', 'running'].includes(detail.data.status)} />}
           </TabsContent>)}
         </Tabs>}
-      </section>
-    </div>
-  </div>
+        </div>
+      </SheetContent>
+    </Sheet>
+  </Card>
 }

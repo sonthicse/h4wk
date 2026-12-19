@@ -19,6 +19,7 @@ from h4wk.core.entities import load_entities
 from h4wk.core.ids import new_ulid
 from h4wk.core.types import VN_TZ
 from h4wk.evidence.catalog import RunCatalog
+from h4wk.evidence.run_view import read_run_evidence
 from h4wk.jobs import comment_analysis, pipeline
 from h4wk.jobs.queue import huey
 from h4wk.monitor.comments import CommentClaim, MonitorComments
@@ -96,30 +97,64 @@ def sync_monitor() -> None:
         sync.run_due(lambda channel: _saved_videos(catalog, channel))
 
 
-def _analyze_comment(catalog: RunCatalog, entities, provider_list, claim: CommentClaim):
+def _video_candidates(catalog, video_id, entities, cache):
+    video = catalog.get_video(video_id)
+    run_id = video["current_run_id"] if video else None
+    captures = catalog.list_captures(video_id, limit=1, offset=0) if video and not run_id else []
+    capture_id = captures[0]["capture"] if captures else None
+    key = (video_id, run_id, capture_id)
+    if key in cache:
+        return cache[key]
+    items = [{"text": video["title"]}] if video else []
+    matches = {}
+    if run_id:
+        try:
+            current = read_run_evidence(catalog, video_id, run_id)
+        except ValueError:
+            logger.warning("Current run evidence is unavailable for comment analysis")
+        else:
+            items.append({"text": current.video.description})
+            items.extend(
+                {"text": item.text}
+                for item in current.evidence.items
+                if item.kind in ("speech", "ocr")
+            )
+            matches = {"run": [f.input.entity for f in current.analysis.findings if f.input.entity]}
+    elif capture_id:
+        try:
+            capture = catalog.read_capture(video_id, capture_id)
+        except ValueError:
+            logger.warning("Saved description is unavailable for comment analysis")
+        else:
+            if capture.video:
+                items.append({"text": capture.video.description})
+    cache[key] = context.candidates(items, entities, matches)
+    return cache[key]
+
+
+def _analyze_comment(catalog: RunCatalog, entities, provider_list, claim: CommentClaim, *, cache):
     comment = Comment(id=claim.comment_id, text=claim.text, parent_id=claim.parent_id)
     parent = (
         Comment(id=claim.parent_id, text=claim.parent_text)
         if claim.parent_id is not None and claim.parent_text is not None
         else None
     )
-    video = catalog.get_video(claim.video_id)
-    # ponytail: Chỉ dùng tiêu đề đã lập chỉ mục; thêm ngữ cảnh run khi có snapshot gọn.
-    items = [{"kind": "title", "text": video["title"]}] if video else []
-    candidates = context.candidates(items, entities, {})
+    candidates = _video_candidates(catalog, claim.video_id, entities, cache)
     run = SimpleNamespace(run_id=f"comment:{claim.video_id}:{claim.comment_id}:{claim.version}")
     try:
         result = runner.analyze_comment_delta(
             run, comment, parent, entities, provider_list, candidates
         )
     except providers.ProviderFailure as exc:
-        ai_settings.update_cooldowns(exc.attempts)
+        if any(a.get("paused_until") for a in exc.attempts):
+            ai_settings.update_cooldowns(exc.attempts)
+            provider_list[:] = ai_settings.providers()
         raise
     paused = [a for call in result.calls for a in call["attempts"] if a.get("paused_until")]
     if paused:
         ai_settings.update_cooldowns(paused)
         provider_list[:] = ai_settings.providers()
-    return [finding.input.model_copy(update={"quote": claim.text}) for finding in result.findings]
+    return result
 
 
 @huey.periodic_task(crontab(minute="*"))
@@ -137,11 +172,15 @@ def analyze_comments() -> None:
         store = MonitorComments(engine)
         store.recover()
         catalog = RunCatalog(engine, data_dir())
-        analyze = partial(_analyze_comment, catalog, load_entities(), provider_list)
+        analyze = partial(_analyze_comment, catalog, load_entities(), provider_list, cache={})
         # ponytail: Một lô nhỏ mỗi phút; đo backlog trước khi tăng song song.
-        try:
-            for _ in range(20):
-                if not comment_analysis.process_one(store, analyze):
+        for _ in range(20):
+            if not any(p.enabled and not p.paused for p in provider_list):
+                break
+            try:
+                if not comment_analysis.process_one(store, analyze, retry_delay=60):
                     break
-        except providers.ProviderFailure:
-            logger.warning("Monitor comment analysis failed; pending comments will be retried")
+            except providers.ProviderFailure:
+                logger.warning("Monitor comment analysis failed; comment will be retried later")
+            except Exception:
+                logger.warning("Monitor comment processing failed; comment will be retried later")

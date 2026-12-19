@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { ApiError, type Schemas } from '@/api/client'
@@ -19,6 +19,7 @@ export function useVideoHistory(videoId: string, captureOffset: number, runOffse
     queryKey: ['video-catalog', videoId, captureOffset, runOffset],
     queryFn: () => getVideoCatalog(videoId, captureOffset, runOffset),
     placeholderData: (previous, query) => query?.queryKey[1] === videoId ? previous : undefined,
+    refetchInterval: 5000,
   })
 }
 
@@ -56,6 +57,7 @@ function RunComparison({ videoId, runId, currentId }: { videoId: string; runId: 
     </div>}
     {open && query.data && <>
       <div className="grid gap-2 sm:grid-cols-2">{summary('Current', query.data.current)}{summary('Draft', query.data.draft)}</div>
+      {query.data.draft.run.incomplete && <p>Applying this partial draft keeps existing alert findings not covered by it.</p>}
       {query.data.changes.length === 0 && <p>No finding changes.</p>}
       <p>Unchanged findings: {query.data.unchanged}</p>
       <ul className="space-y-2">{query.data.changes.map(({ before, after }) => <li key={JSON.stringify((after ?? before)?.input)} className="space-y-1 rounded-md border p-3">
@@ -87,6 +89,7 @@ function RunDetail({ videoId, runId, currentId }: { videoId: string; runId: stri
       if (action === 'apply') await Promise.all([
         client.invalidateQueries({ queryKey: ['alerts'] }),
         client.invalidateQueries({ queryKey: ['alert', videoId] }),
+        client.invalidateQueries({ queryKey: ['video-alert', videoId] }),
         client.invalidateQueries({ queryKey: ['dashboard'] }),
       ])
     },
@@ -117,10 +120,10 @@ function RunDetail({ videoId, runId, currentId }: { videoId: string; runId: stri
   </>
   return <div className="space-y-3 text-sm">
     <p className="break-all">{run.id} · {run.status} · Capture: {run.capture}</p>
-    {run.status === 'draft' && <RunComparison videoId={videoId} runId={runId} currentId={currentId} />}
-    {run.status === 'draft' && <div className="flex flex-wrap gap-2">
+    {['draft', 'partial'].includes(run.status) && <RunComparison videoId={videoId} runId={runId} currentId={currentId} />}
+    {['draft', 'partial'].includes(run.status) && <div className="flex flex-wrap gap-2">
       <Button type="button" size="sm" disabled={decision.isPending} onClick={() => {
-        if (window.confirm('Apply this draft as the current analysis and update the alert?')) {
+        if (window.confirm(run.incomplete ? 'Apply this incomplete analysis? Existing findings not covered by it will be kept.' : 'Apply this draft as the current analysis and update the alert?')) {
           decision.mutate({ action: 'apply', version: run.base_version })
         }
       }}>Apply</Button>
@@ -159,7 +162,7 @@ function RunDetail({ videoId, runId, currentId }: { videoId: string; runId: stri
   </div>
 }
 
-function CaptureReanalyze({ videoId, capture, disabled }: { videoId: string; capture: string; disabled: boolean }) {
+export function CaptureReanalyze({ videoId, capture, disabled }: { videoId: string; capture: string; disabled: boolean }) {
   const client = useQueryClient()
   const request = useMutation({
     mutationFn: () => reanalyzeCapture(videoId, capture),
@@ -178,7 +181,7 @@ function CaptureReanalyze({ videoId, capture, disabled }: { videoId: string; cap
   })
   const state = job.data?.status
   return <div className="space-y-1">
-    <Button type="button" size="sm" variant="outline" disabled={disabled || request.isPending || (!!jobId && !job.isError && state !== 'done' && state !== 'failed')} onClick={() => request.mutate()}>Reanalyze saved capture</Button>
+    <Button type="button" size="sm" disabled={disabled || request.isPending || (!!jobId && !job.isError && state !== 'done' && state !== 'failed')} onClick={() => request.mutate()}>Reanalyze</Button>
     {request.isPending && <p role="status">Submitting reanalysis…</p>}
     {request.isError && <p role="alert" className="text-destructive">{request.error.message}</p>}
     {request.isSuccess && <p className="text-sm">
@@ -196,6 +199,14 @@ export default function VideoHistory({ catalog }: { catalog: ReturnType<typeof u
   const captureOffset = historyOffset(params.get('capture_offset'))
   const runOffset = historyOffset(params.get('run_offset'))
   const selectedRun = params.get('run')
+  const selected = useRef<HTMLElement>(null)
+  const loaded = !!catalog.data
+  useEffect(() => {
+    if (loaded && selectedRun && window.location.hash === '#run-evidence') {
+      selected.current?.focus({ preventScroll: true })
+      selected.current?.scrollIntoView({ block: 'start' })
+    }
+  }, [loaded, selectedRun])
   const runLink = (id?: string) => {
     const next = new URLSearchParams(params)
     if (id) next.set('run', id); else next.delete('run')
@@ -231,7 +242,7 @@ export default function VideoHistory({ catalog }: { catalog: ReturnType<typeof u
           </li>)}</ul>
           <div className="flex gap-2"><Button size="sm" variant="outline" disabled={!runOffset || catalog.isPlaceholderData} onClick={() => page('run_offset', Math.max(0, runOffset - limit))}>Previous runs</Button><Button size="sm" variant="outline" disabled={catalog.data.runs.length < limit || catalog.isPlaceholderData} onClick={() => page('run_offset', runOffset + limit)}>Next runs</Button></div>
         </section>
-        {selectedRun && <section className="space-y-2" aria-label="Selected run evidence">
+        {selectedRun && <section ref={selected} id="run-evidence" tabIndex={-1} className="space-y-2" aria-label="Selected run evidence">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold">Run evidence</h3>
             <Link className="text-sm underline" to={runLink()} preventScrollReset>Close run</Link>

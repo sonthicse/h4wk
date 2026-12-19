@@ -99,6 +99,7 @@ class SourceState:
 
     def record(self, provider: str, failed: bool, error: str | None = None) -> None:
         with Session(get_engine()) as s:
+            s.connection().exec_driver_sql("BEGIN IMMEDIATE")
             row = self._get(s, provider)
             if error is not None:
                 row.last_error, row.last_error_at = error, self.now()
@@ -263,6 +264,10 @@ class Orchestrator:
                         result = source.fetch(cap, target, writer.workdir(name))
                 else:
                     result = source.fetch(cap, target, writer.workdir(name))
+                if cap == Cap.TRANSCRIPTS and not any(
+                    track.segments for track in result.normalized.transcripts
+                ):
+                    raise Unsupported("No usable transcript returned")
             except CollectorError as e:
                 status = next(st for tp, st in _ERROR_STATUS if isinstance(e, tp))
                 calls.append(self._call(name, cap, status, started, t0, error=str(e)))
@@ -288,7 +293,17 @@ class Orchestrator:
                     self.sleep(delay)
                     continue
                 return None, isinstance(e, NotFound)
-            calls.append(self._call(name, cap, SourceStatus.OK, started, t0, cost=result.cost))
+            calls.append(
+                self._call(
+                    name,
+                    cap,
+                    SourceStatus.OK,
+                    started,
+                    t0,
+                    cost=result.cost,
+                    comments_complete=result.comments_complete if cap == Cap.COMMENTS else None,
+                )
+            )
             self.state.record(name, failed=False)
             if completeness is not None:
                 completeness.append(result.comments_complete)

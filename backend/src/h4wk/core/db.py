@@ -64,6 +64,8 @@ class JobRow(SQLModel, table=True):
     capture: str | None = None
     run_id: str | None = None
     ai_config: str | None = None
+    analysis_job_id: str | None = None
+    finding_count: int | None = None
     error: str | None = None
     created_at: datetime
     updated_at: datetime

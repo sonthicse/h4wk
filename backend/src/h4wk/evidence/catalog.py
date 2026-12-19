@@ -10,7 +10,7 @@ from sqlalchemy import Connection, Engine, text
 
 from h4wk.alerts.service import ensure_schema, version_in
 from h4wk.collectors.models import Comment, Normalized
-from h4wk.evidence.models import Manifest
+from h4wk.evidence.models import FileEntry, Manifest
 from h4wk.evidence.verify import FileStatus, verify
 from h4wk.evidence.writer import sha256_file
 from h4wk.monitor.comments import MonitorComments
@@ -46,6 +46,14 @@ class RunCatalog:
                 "CREATE INDEX IF NOT EXISTS catalog_runs_video ON catalog_runs(video_id, id)",
             ):
                 conn.execute(text(sql))
+            run_columns = {
+                row[1] for row in conn.exec_driver_sql("PRAGMA table_info(catalog_runs)")
+            }
+            if "incomplete" not in run_columns:
+                conn.exec_driver_sql(
+                    "ALTER TABLE catalog_runs ADD COLUMN incomplete INTEGER NOT NULL DEFAULT 0"
+                )
+                conn.exec_driver_sql("UPDATE catalog_runs SET incomplete=1 WHERE status='partial'")
             columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(catalog_videos)")}
             for column in ("channel_id", "published_at"):
                 if column not in columns:
@@ -130,7 +138,7 @@ class RunCatalog:
         ).all()
         return json.dumps([list(row) for row in rows], separators=(",", ":"))
 
-    def run_comments(self, run_id: str) -> list[Comment]:
+    def run_comments(self, run_id: str, *, video_id: str | None = None) -> list[Comment]:
         with self.engine.connect() as conn:
             row = conn.execute(
                 text(
@@ -140,7 +148,7 @@ class RunCatalog:
                 ),
                 {"id": run_id},
             ).first()
-            if row is None:
+            if row is None or (video_id is not None and row.video_id != video_id):
                 raise ValueError("Unknown run")
             if any(len(entry) != 4 for entry in json.loads(row.comments)):
                 raise ValueError("Missing comment snapshot parent")
@@ -282,8 +290,8 @@ class RunCatalog:
         with self.engine.begin() as conn:
             result = conn.execute(
                 text(
-                    "UPDATE catalog_runs SET status=:status, files=:files "
-                    "WHERE id=:id AND status='running'"
+                    "UPDATE catalog_runs SET status=:status, files=:files, "
+                    "incomplete=(:status='partial') WHERE id=:id AND status='running'"
                 ),
                 {"id": run_id, "status": status, "files": value},
             )
@@ -294,32 +302,67 @@ class RunCatalog:
                 if current is None or current.status != status or current.files != value:
                     raise ValueError("Run already finished")
 
+    def media_runs(self, video_id: str) -> list[dict]:
+        with self.engine.connect() as conn:
+            return [
+                dict(row)
+                for row in conn.execute(
+                    text(
+                        "SELECT id, capture, status, files FROM catalog_runs "
+                        "WHERE video_id=:video AND status!='discarded' ORDER BY rowid DESC"
+                    ),
+                    {"video": video_id},
+                ).mappings()
+            ]
+
+    def _run_root(self, video_id: str, run_id: str) -> Path:
+        root = self.root / "videos" / video_id / "runs" / run_id
+        if root.resolve() != root or not root.is_relative_to(self.root / "videos"):
+            raise ValueError("Invalid run directory")
+        return root
+
+    def media_refs(self, video_id: str, row: dict) -> dict | None:
+        if row["status"] not in ("running", "failed"):
+            return json.loads(row["files"] or "{}")
+        root = self._run_root(video_id, row["id"])
+        manifest = root / ".media-files.json"
+        try:
+            if manifest.resolve() != manifest:
+                raise ValueError("Invalid media manifest")
+            refs = json.loads(manifest.read_bytes())
+            if not isinstance(refs, dict) or "evidence.json" not in refs:
+                raise ValueError("Invalid media manifest")
+            return refs
+        except FileNotFoundError:
+            return None
+
     def read_run_file(self, run_id: str, name: str, *, video_id: str | None = None) -> bytes:
-        if not name or Path(name).is_absolute() or "\\" in name or ".." in Path(name).parts:
-            raise ValueError("Invalid run file")
         with self.engine.connect() as conn:
             row = conn.execute(
                 text("SELECT video_id, files FROM catalog_runs WHERE id=:id"), {"id": run_id}
             ).first()
         if row is None or not row.files or (video_id is not None and row.video_id != video_id):
             raise ValueError("Invalid run file")
+        return self.read_media_file(row.video_id, run_id, name, json.loads(row.files))
+
+    def read_media_file(self, video_id: str, run_id: str, name: str, refs: dict) -> bytes:
+        if not name or Path(name).is_absolute() or "\\" in name or ".." in Path(name).parts:
+            raise ValueError("Invalid run file")
         try:
-            refs = json.loads(row.files)
-            entry = refs.get(name)
-            root = (self.root / "videos" / row.video_id / "runs" / run_id).resolve()
+            entry = FileEntry.model_validate(refs[name])
+            root = self._run_root(video_id, run_id)
             path = (root / name).resolve()
             if (
-                entry is None
-                or not path.is_relative_to(root)
+                not path.is_relative_to(root)
                 or not path.is_file()
-                or path.stat().st_size != entry["bytes"]
+                or path.stat().st_size != entry.bytes
             ):
                 raise ValueError("Invalid run file")
             data = path.read_bytes()
-            if len(data) != entry["bytes"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
+            if len(data) != entry.bytes or hashlib.sha256(data).hexdigest() != entry.sha256:
                 raise ValueError("Invalid run file")
             return data
-        except (KeyError, TypeError, OSError, json.JSONDecodeError) as exc:
+        except (KeyError, TypeError, OSError) as exc:
             raise ValueError("Invalid run file") from exc
 
     def apply_run(
@@ -354,8 +397,15 @@ class RunCatalog:
             current = conn.execute(
                 text("SELECT version FROM catalog_videos WHERE id=:id"), {"id": video}
             ).scalar_one()
+            newer = conn.exec_driver_sql(
+                "SELECT 1 FROM catalog_runs WHERE video_id=? "
+                "AND status IN ('running','draft','partial','applied') "
+                "AND rowid > (SELECT rowid FROM catalog_runs WHERE id=?) LIMIT 1",
+                (video, run_id),
+            ).first()
             if (
-                current != expected_version
+                newer is not None
+                or current != expected_version
                 or current != row["base_version"]
                 or self._comments(conn, video) != row["comments"]
                 or version_in(conn, video) != row["alert_version"]
@@ -412,6 +462,20 @@ class RunCatalog:
             )
         return dict(row) if row is not None else None
 
+    def latest_run(self, video_id: str) -> dict | None:
+        with self.engine.connect() as conn:
+            row = (
+                conn.execute(
+                    text(
+                        "SELECT * FROM catalog_runs WHERE video_id=:video ORDER BY id DESC LIMIT 1"
+                    ),
+                    {"video": video_id},
+                )
+                .mappings()
+                .first()
+            )
+        return dict(row) if row is not None else None
+
     def list_runs(self, video_id: str, *, limit: int, offset: int) -> list[dict]:
         if not 1 <= limit <= 100 or offset < 0:
             raise ValueError("Invalid pagination")
@@ -462,8 +526,8 @@ class RunCatalog:
         except OSError as exc:
             raise ValueError("Invalid capture image") from exc
 
-    def read_capture(self, video_id: str, capture: str) -> Normalized:
-        """Đọc metadata của bản thu đã đăng ký theo video và capture xác định."""
+    def read_capture(self, video_id: str, capture: str, *, verify_all: bool = True) -> Normalized:
+        """Đọc metadata đã đăng ký; tùy chọn chỉ kiểm chứng manifest và metadata."""
         with self.engine.connect() as conn:
             row = conn.execute(
                 text(
@@ -476,11 +540,16 @@ class RunCatalog:
             raise ValueError("Unknown capture")
         path = self.root / row.path
         try:
-            if sha256_file(path / "manifest.json") != row.manifest_hash or any(
-                item.status != FileStatus.OK for item in verify(path)
-            ):
+            payload = (path / "manifest.json").read_bytes()
+            if hashlib.sha256(payload).hexdigest() != row.manifest_hash:
+                raise ValueError("Invalid capture manifest")
+            if verify_all and any(item.status != FileStatus.OK for item in verify(path)):
                 raise ValueError("Invalid capture files")
-            data = Normalized.model_validate_json((path / "normalized.json").read_bytes())
+            metadata = (path / "normalized.json").read_bytes()
+            entry = Manifest.model_validate_json(payload).files.get("normalized.json")
+            if entry is None or hashlib.sha256(metadata).hexdigest() != entry.sha256:
+                raise ValueError("Invalid capture metadata")
+            data = Normalized.model_validate_json(metadata)
         except OSError as exc:
             raise ValueError("Invalid capture files") from exc
         if data.video is None or data.video.id != video_id:

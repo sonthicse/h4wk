@@ -1,23 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { getAISettings, putAISettings, testAI, type AIProvider, type AISettings } from '@/api/settings'
+import { getAISettings, getJevSettings, putAISettings, setJevKey, testAI, type AIProvider, type AISettings } from '@/api/settings'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import SettingField from '@/components/settings/SettingField'
+import { Switch } from '@/components/ui/switch'
 import { Skeleton } from '@/components/ui/skeleton'
 
 const names = { onejev: 'OneJev', jev: 'Jev' }
 
-function ProviderTest({ provider }: { provider: AIProvider['provider'] }) {
+function ProviderTest({ provider, blocked }: { provider: AIProvider['provider']; blocked?: string }) {
   const test = useMutation({ mutationFn: () => testAI(provider) })
   return (
     <div className="space-y-2 border-t pt-4">
-      <Button type="button" variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>
+      <Button type="button" variant="outline" disabled={!!blocked || test.isPending} onClick={() => test.mutate()}>
         {test.isPending ? 'Testing…' : 'Test saved configuration'}
       </Button>
-      {test.error && <p role="alert" className="text-sm text-destructive">Test failed: {test.error.message}</p>}
-      {test.data && <div role="status" className="space-y-1 text-sm">
+      {blocked && <p className="text-sm text-muted-foreground">{blocked}</p>}
+      {!blocked && test.error && <p role="alert" className="text-sm text-destructive">Test failed: {test.error.message}</p>}
+      {!blocked && test.data && <div role="status" className="space-y-1 text-sm">
         {(['text', 'image'] as const).map((kind) => {
           const result = test.data[kind]
           return <p key={kind}>{kind === 'text' ? 'Text' : 'Image'}: {result.ok ? 'Passed' : 'Failed'} — {result.detail}{result.latency_ms != null ? ` (${result.latency_ms} ms)` : ''}</p>
@@ -32,16 +35,32 @@ function ProvidersForm({ data, refreshing }: { data: AISettings; refreshing: boo
   const [editing, setEditing] = useState<{ base: AISettings; value: AISettings } | null>(null)
   const draft = editing?.value ?? data
   const [justSaved, setJustSaved] = useState(false)
+  const [jevKey, setJevDraftKey] = useState('')
+  const key = useQuery({ queryKey: ['jev-settings'], queryFn: getJevSettings })
   const save = useMutation({
-    mutationFn: putAISettings,
+    mutationFn: async (value: AISettings) => {
+      const result = editing ? await putAISettings(value) : data
+      if (editing) {
+        client.setQueryData(['ai-settings'], result)
+        setEditing(null)
+      }
+      if (jevKey.trim()) {
+        const updated = await setJevKey(jevKey.trim())
+        client.setQueryData(['jev-settings'], { key: updated })
+        setJevDraftKey('')
+      }
+      return result
+    },
     onSuccess: (result) => {
       client.setQueryData(['ai-settings'], result)
+      void client.invalidateQueries({ queryKey: ['monitor-comment-queue'] })
+      void client.invalidateQueries({ queryKey: ['dashboard', 'ai'] })
       setEditing(null)
       setJustSaved(true)
     },
   })
-  const dirty = editing !== null && JSON.stringify(draft) !== JSON.stringify(editing.base)
-  const conflict = dirty && JSON.stringify(editing.base) !== JSON.stringify(data)
+  const dirty = !!editing || !!jevKey.trim()
+  const conflict = !!editing && JSON.stringify(editing.base) !== JSON.stringify(data)
   function edit(change: (current: AISettings) => AISettings) {
     setEditing((current) => {
       const base = current?.base ?? data
@@ -62,36 +81,42 @@ function ProvidersForm({ data, refreshing }: { data: AISettings; refreshing: boo
     })
   }
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">AI providers</h2>
-        <div className="flex flex-wrap items-center gap-3">
+    <Card>
+      <CardHeader>
+        <CardTitle><h2>AI Providers</h2></CardTitle>
+        <CardDescription>Configure local and cloud analysis providers.</CardDescription>
+        <CardAction><div className="flex flex-wrap items-center gap-3">
           {dirty ? <span className="text-sm">Unsaved changes</span> : justSaved && <span role="status" className="text-sm">Saved</span>}
-          <Button variant="outline" disabled={!dirty || save.isPending} onClick={() => { setEditing(null); setJustSaved(false); save.reset() }}>Discard</Button>
-          <Button disabled={!dirty || conflict || refreshing || save.isPending} onClick={() => save.mutate(draft)}>{save.isPending ? 'Saving…' : 'Save'}</Button>
-        </div>
-      </div>
+          <Button variant="outline" disabled={!dirty || save.isPending} onClick={() => { setEditing(null); setJevDraftKey(''); setJustSaved(false); save.reset() }}>Discard</Button>
+          <Button disabled={!dirty || conflict || refreshing || save.isPending} onClick={() => save.mutate(draft)}>{save.isPending ? 'Saving…' : 'Save settings'}</Button>
+        </div></CardAction>
+      </CardHeader>
+      <CardContent className="space-y-4">
       {save.error && <p role="alert" className="text-sm text-destructive">Could not save settings: {save.error.message}</p>}
       {conflict && <p role="alert" className="text-sm text-destructive">Saved settings changed while you were editing. Discard your changes to load the latest settings before editing again.</p>}
-      <p className="text-sm text-muted-foreground">Providers are tried in order. If OneJev fails, an enabled Jev provider may send data to the cloud and incur charges. Enable only OneJev for local-only use. Tests use saved settings and may incur charges.</p>
       {draft.providers.length === 0 && <p className="text-sm text-muted-foreground">No AI providers configured.</p>}
       <div className="space-y-4">
         {draft.providers.map((provider, index) => <Card key={provider.provider}>
-          <CardHeader><CardTitle>{index + 1}. {names[provider.provider]}</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center gap-2">{names[provider.provider]}</CardTitle>
+            <CardAction className="flex items-center gap-2"><Badge variant="secondary">{provider.enabled ? 'Enabled' : 'Disabled'}</Badge><Switch aria-label={`Enable ${names[provider.provider]}`} checked={provider.enabled} disabled={save.isPending} onCheckedChange={enabled => update(index, { enabled })} /></CardAction>
+          </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" disabled={save.isPending || index === 0} onClick={() => move(index, -1)} aria-label={`Move ${names[provider.provider]} up`}>Move up</Button>
               <Button variant="outline" size="sm" disabled={save.isPending || index === draft.providers.length - 1} onClick={() => move(index, 1)} aria-label={`Move ${names[provider.provider]} down`}>Move down</Button>
             </div>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={provider.enabled} disabled={save.isPending} onChange={(e) => update(index, { enabled: e.target.checked })} />Enable {names[provider.provider]}</label>
-            <div className="space-y-1.5"><label htmlFor={`${provider.provider}-model`} className="text-sm font-medium">Model</label><Input id={`${provider.provider}-model`} value={provider.model} disabled={save.isPending} onChange={(e) => update(index, { model: e.target.value })} /></div>
-            {provider.provider === 'onejev' && <div className="space-y-1.5"><label htmlFor="onejev-endpoint" className="text-sm font-medium">Local or LAN endpoint</label><Input id="onejev-endpoint" value={provider.endpoint} disabled={save.isPending} onChange={(e) => update(index, { endpoint: e.target.value })} /><p className="text-xs text-muted-foreground">Use a running OneJev server. Do not use port 8000 on the h4wk API host.</p></div>}
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={provider.images} disabled={save.isPending} onChange={(e) => update(index, { images: e.target.checked })} />Supports images</label>
-            <ProviderTest provider={provider.provider} />
+            {provider.provider === 'onejev' && <SettingField label="Endpoint" display={provider.endpoint} value={provider.endpoint} onChange={endpoint => update(index, { endpoint: endpoint.trim() })} disabled={save.isPending} />}
+            {provider.provider === 'jev' && <>
+              <SettingField label="API key" display={jevKey ? 'Unsaved key' : key.data?.key.masked ?? ''} value={jevKey} onChange={setJevDraftKey} disabled={save.isPending} secret />
+              {key.isError && <p role="alert" className="text-sm text-destructive">Could not load the saved key.</p>}
+            </>}
+            <ProviderTest key={JSON.stringify(data.providers.find(item => item.provider === provider.provider))} provider={provider.provider} blocked={dirty || save.isPending ? 'Save settings before testing.' : provider.provider === 'onejev' && !provider.endpoint ? 'Enter and save the OneJev endpoint first.' : undefined} />
           </CardContent>
         </Card>)}
       </div>
-    </div>
+      </CardContent>
+    </Card>
   )
 }
 

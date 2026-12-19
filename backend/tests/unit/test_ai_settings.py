@@ -16,7 +16,11 @@ def test_roundtrip_and_validation(client, data_dir):
     assert response.status_code == 200
     body = response.json()
     assert [p["provider"] for p in body["providers"]] == ["onejev", "jev"]
-    assert not any(p["enabled"] for p in body["providers"])
+    assert [p["enabled"] for p in body["providers"]] == [True, False]
+    assert all("model" not in p for p in body["providers"])
+    assert all("images" not in p for p in body["providers"])
+    invalid = {"providers": [dict(body["providers"][0], images=False), body["providers"][1]]}
+    assert client.put("/api/settings/ai", json=invalid).status_code == 422
     body["providers"].reverse()
     assert client.put("/api/settings/ai", json=body).json() == body
     assert client.get("/api/settings/ai").json() == body
@@ -59,10 +63,8 @@ def test_job_settings_snapshot_keeps_model_priority_endpoint_and_secret_out(data
 
     current = AISettings.model_validate(ai_settings.load().model_dump())
     current.providers[0].enabled = True
-    current.providers[0].model = "before-model"
-    current.providers[0].endpoint = "http://127.0.0.1:8001"
+    current.providers[0].endpoint = "http://127.0.0.1:8001/v1/systemone"
     current.providers[1].enabled = True
-    current.providers[1].model = "before-jev"
     ai_settings.save(current)
 
     job = JobRow(
@@ -75,9 +77,7 @@ def test_job_settings_snapshot_keeps_model_priority_endpoint_and_secret_out(data
         updated_at=datetime.now(UTC),
         ai_config=current.model_dump_json(),
     )
-    current.providers[0].model = "after-model"
-    current.providers[0].endpoint = "http://127.0.0.1:9000"
-    current.providers[1].model = "after-jev"
+    current.providers[0].endpoint = "http://127.0.0.1:9000/v1/systemone"
     ai_settings.save(current)
     dotenv["TYPESAFE_API_KEY"] = "snapshot-test-secret"
     ai_settings.update_cooldowns(
@@ -85,8 +85,8 @@ def test_job_settings_snapshot_keeps_model_priority_endpoint_and_secret_out(data
     )
 
     providers = ai_settings.providers(AISettings.model_validate_json(job.ai_config))
-    assert [p.model for p in providers] == ["before-model", "before-jev"]
-    assert providers[0].endpoint == "http://127.0.0.1:8001"
+    assert [p.model for p in providers] == ["jev-latest", "jev-latest"]
+    assert providers[0].endpoint == "http://127.0.0.1:8001/v1/systemone"
     assert providers[0].enabled and providers[1].enabled
     assert providers[1].secret == "snapshot-test-secret"
     assert providers[0].paused and not providers[1].paused
@@ -118,6 +118,9 @@ def test_cooldown(data_dir):
 
 @pytest.mark.parametrize("status", [429, 503])
 def test_test_endpoint_respects_cooldown(client, monkeypatch, status):
+    settings = ai_settings.load()
+    settings.providers[0].endpoint = "http://localhost:8000/v1/systemone"
+    ai_settings.save(settings)
     requests = []
 
     def handler(request):
@@ -134,8 +137,26 @@ def test_test_endpoint_respects_cooldown(client, monkeypatch, status):
     response = client.post("/api/settings/ai/onejev/test")
     assert response.status_code == 200
     assert not response.json()["text"]["ok"] and not response.json()["image"]["ok"]
+    assert response.json()["text"]["detail"] == f"Provider returned HTTP {status}"
     assert len(requests) == 1
     response = client.post("/api/settings/ai/onejev/test")
     assert response.status_code == 200
     assert len(requests) == 1
     assert ai_settings.providers()[0].paused
+
+
+def test_load_legacy_endpoint_does_not_accept_base_url_in_new_settings(client):
+    settings = ai_settings.load()
+    body = settings.model_dump()
+    body["providers"][0]["endpoint"] = "http://localhost:8000"
+    body["providers"][1]["images"] = False
+    body["providers"][0]["model"] = "local"
+    assert client.put("/api/settings/ai", json=body).status_code == 422
+    with Session(ai_settings.get_engine()) as session:
+        from json import dumps
+
+        session.add(ai_settings.AISettingsRow(data=dumps(body, ensure_ascii=False)))
+        session.commit()
+    assert client.get("/api/settings/ai").json()["providers"][0]["endpoint"] == (
+        "http://localhost:8000/v1/systemone"
+    )

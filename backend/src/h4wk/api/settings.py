@@ -9,30 +9,20 @@ from PIL import Image
 from pydantic import BaseModel, Field, ValidationError
 from sqlmodel import Session
 
-from h4wk.analysis import jev, jev_log
 from h4wk.analysis import providers as ai_provider
 from h4wk.api.deps import current_actor
-from h4wk.collectors import quota, registry
+from h4wk.collectors import registry
 from h4wk.collectors.models import Cap
 from h4wk.collectors.orchestrator import Settings as RouteSettings
-from h4wk.collectors.providers import supadata
 from h4wk.core import ai_settings, audit, secrets, settings
 from h4wk.core.config_models import SourcesConfig
 from h4wk.core.db import SourceStateRow, as_aware, get_engine
 from h4wk.core.secrets import KeyInfo
 from h4wk.core.types import VN_TZ, VnDatetime
-from h4wk.jobs import lanes
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 ActorDep = Annotated[str, Depends(current_actor)]
 SourceName = Literal["ytdlp", "youtube_api", "supadata", "apify", "transcriptapi"]
-
-
-class SourceUsage(BaseModel):
-    used: int
-    limit: int
-    period: Literal["day", "month"]
-    resets_at: VnDatetime | None
 
 
 class SourceInfo(BaseModel):
@@ -47,7 +37,6 @@ class SourceInfo(BaseModel):
     consecutive_failures: int
     last_error: str | None
     last_error_at: VnDatetime | None
-    usage: SourceUsage | None
 
 
 class SourcesSettings(BaseModel):
@@ -81,18 +70,6 @@ def _invalid(e: ValidationError) -> HTTPException:
     return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, errors)
 
 
-def _usage(name: str, now: datetime) -> SourceUsage | None:
-    if name == "supadata":
-        c = supadata.credits_usage()
-        return (
-            SourceUsage(used=c.used, limit=c.limit, period="month", resets_at=None) if c else None
-        )
-    if name != "youtube_api":
-        return None
-    u = quota.usage(now)
-    return SourceUsage(used=u.used, limit=u.limit, period="day", resets_at=u.resets_at)
-
-
 def _sources_view() -> SourcesSettings:
     cfg = settings.load_sources()
     sections = cfg.sources.model_dump()
@@ -120,7 +97,6 @@ def _sources_view() -> SourcesSettings:
                 consecutive_failures=st.consecutive_failures if st else 0,
                 last_error=st.last_error if st else None,
                 last_error_at=as_aware(st.last_error_at) if st and st.last_error_at else None,
-                usage=_usage(name, now),
             )
         )
     uncovered = [
@@ -191,8 +167,8 @@ def test_source(name: SourceName, actor: ActorDep) -> TestResult:
         try:
             health = make().health_check()
             result = TestResult(ok=health.ok, detail=health.detail)
-        except Exception as e:
-            result = TestResult(ok=False, detail=str(e))
+        except Exception:
+            result = TestResult(ok=False, detail="Source connection test failed")
         result.latency_ms = int((perf_counter() - start) * 1000)
     audit.log(actor, "settings.sources.test", name, {"ok": result.ok})
     return result
@@ -230,27 +206,44 @@ def put_ai(body: ai_settings.AISettings, actor: ActorDep) -> ai_settings.AISetti
 @router.post("/ai/{provider}/test")
 def test_ai(provider: Literal["onejev", "jev"], actor: ActorDep) -> AITestResult:
     selected = next(p for p in ai_settings.providers() if p.provider == provider)
-    selected = replace(selected, enabled=True, images=True)
-    questions = {"test": {"type": "noul", "instructions": "Is the image white?"}}
+    if provider == "onejev" and not selected.endpoint:
+        missing = TestResult(ok=False, detail="Set and save the OneJev endpoint first")
+        return AITestResult(text=missing, image=missing)
+    selected = replace(selected, enabled=True)
     image = BytesIO()
-    Image.new("RGB", (1, 1), "white").save(image, format="JPEG")
+    Image.new("RGB", (64, 64), "white").save(image, format="JPEG")
     results = []
     for images in ((), (image.getvalue(),)):
+        instruction = "Is the image white?" if images else "Is one plus one equal to two?"
+        questions = {"test": {"type": "noul", "instructions": instruction}}
         if next(p for p in ai_settings.providers() if p.provider == provider).paused:
             results.append(TestResult(ok=False, detail="AI provider is paused"))
             continue
         start = perf_counter()
         try:
-            result = ai_provider.ask([selected], {}, questions, images=images, retries=0)
+            result = ai_provider.ask(
+                [selected], {}, questions, images=images, retries=0, timeout=15
+            )
             ai_settings.update_cooldowns(result.attempts)
-            ok = True
+            ok, detail = True, "OK"
         except ai_provider.ProviderFailure as exc:
             ai_settings.update_cooldowns(exc.attempts)
             ok = False
+            calls = exc.attempts[-1].get("calls", []) if exc.attempts else []
+            call = calls[-1] if calls else {}
+            code = call.get("status")
+            if code and code >= 400:
+                detail = f"Provider returned HTTP {code}"
+            elif call.get("error") in {"AI request timed out", "AI connection failed"}:
+                detail = call["error"]
+            else:
+                detail = (
+                    "Invalid provider response" if code else "Provider configuration unavailable"
+                )
         results.append(
             TestResult(
                 ok=ok,
-                detail="OK" if ok else "AI request failed",
+                detail=detail,
                 latency_ms=int((perf_counter() - start) * 1000),
             )
         )
@@ -263,44 +256,6 @@ class JevSettingsView(BaseModel):
 
 
 _JEV_KEY = "TYPESAFE_API_KEY"
-
-
-class WatchlistSettingsView(BaseModel):
-    check_interval_min: int
-    initial_videos: int
-    threads_per_channel: int
-    worker_threads: int
-
-
-class WatchlistSettingsUpdate(BaseModel):
-    check_interval_min: int | None = None
-    initial_videos: int | None = None
-    threads_per_channel: int | None = None
-
-
-def _watchlist_view() -> WatchlistSettingsView:
-    w = settings.load_sources().watchlist
-    return WatchlistSettingsView(**w.model_dump(), worker_threads=lanes.worker_threads())
-
-
-@router.get("/watchlist")
-def get_watchlist_settings() -> WatchlistSettingsView:
-    return _watchlist_view()
-
-
-@router.put("/watchlist")
-def put_watchlist_settings(body: WatchlistSettingsUpdate, actor: ActorDep) -> WatchlistSettingsView:
-    data = settings.load_sources().model_dump(mode="json", by_alias=True, exclude_none=True)
-    data.setdefault("watchlist", {}).update(body.model_dump(exclude_none=True))
-    try:
-        cfg = SourcesConfig.model_validate(data)
-    except ValidationError as e:
-        audit.log(actor, "settings.watchlist", None, {"error": "invalid"}, status="error")
-        raise _invalid(e) from None
-    settings.save_sources(cfg)
-    audit.log(actor, "settings.watchlist", None, body.model_dump(exclude_none=True))
-    lanes.fill_all()
-    return _watchlist_view()
 
 
 @router.get("/jev")
@@ -320,108 +275,3 @@ def delete_jev_key(actor: ActorDep) -> KeyInfo:
     secrets.delete(_JEV_KEY)
     audit.log(actor, "settings.key.delete", _JEV_KEY)
     return secrets.info(_JEV_KEY)
-
-
-JEV_SOURCES = ("speech", "ocr", "visual", "thumbnail", "comment", "metadata")
-
-
-class JevSourceUsage(BaseModel):
-    source: str
-    requests: int
-    input_tokens: int | None = Field(description="Input tokens reported by TypeSafe, if available.")
-    output_tokens: int | None = Field(
-        description="Output tokens reported by TypeSafe, if available."
-    )
-    kept: int
-    errors: int
-
-
-class JevError(BaseModel):
-    at: VnDatetime
-    status: str
-    source: str
-    video_id: str | None
-
-
-class JevUsage(BaseModel):
-    period: Literal["today", "7d", "30d"]
-    since: VnDatetime
-    until: VnDatetime
-    requests: int
-    image_requests: int
-    input_tokens: int | None = Field(description="Input tokens reported by TypeSafe, if available.")
-    output_tokens: int | None = Field(
-        description="Output tokens reported by TypeSafe, if available."
-    )
-    kept: int
-    errors: int
-    retries_429: int
-    by_source: list[JevSourceUsage]
-    recent_errors: list[JevError]
-
-
-class JevTestResult(BaseModel):
-    ok: bool
-    model: str | None = None
-    latency_ms: int | None = None
-    error: str | None = None
-
-
-@router.get("/jev/usage")
-def jev_usage(period: Literal["today", "7d", "30d"] = "7d") -> JevUsage:
-    now = datetime.now(VN_TZ)
-    since = jev_log.period_start(period, now)
-    rows = jev_log.read(since, now)
-    summary = jev_log.summarize(rows)
-    total, by_source = summary["total"], summary["by_source"]
-    errors = sorted((r for r in rows if r.get("status") != "ok"), key=lambda r: r["at"])
-    return JevUsage(
-        period=period,
-        since=since,
-        until=now,
-        requests=total["requests"],
-        image_requests=total["image_requests"],
-        input_tokens=total.get("input_tokens"),
-        output_tokens=total.get("output_tokens"),
-        kept=total["kept"],
-        errors=total["errors"],
-        retries_429=total["retries_429"],
-        by_source=[
-            JevSourceUsage(
-                source=name,
-                **{
-                    k: by_source.get(name, {}).get(k, None if k.endswith("_tokens") else 0)
-                    for k in _SOURCE_KEYS
-                },
-            )
-            for name in (
-                *JEV_SOURCES,
-                *(["connection_test"] if "connection_test" in by_source else []),
-            )
-        ],
-        recent_errors=[
-            JevError(
-                at=r["at"],
-                status=r["status"],
-                source=jev_log.source_of(r.get("source_kind", "")),
-                video_id=r.get("video_id"),
-            )
-            for r in reversed(errors[-jev_log.RECENT_ERRORS :])
-        ],
-    )
-
-
-_SOURCE_KEYS = ("requests", "input_tokens", "output_tokens", "kept", "errors")
-
-
-@router.post("/jev/test")
-def test_jev(actor: ActorDep) -> JevTestResult:
-    result = JevTestResult(**jev.test_connection())
-    audit.log(
-        actor,
-        "settings.jev.test",
-        _JEV_KEY,
-        {"ok": result.ok, "latency_ms": result.latency_ms},
-        status="ok" if result.ok else "error",
-    )
-    return result

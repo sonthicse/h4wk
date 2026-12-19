@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, StrictBool, model_validator
 
 from h4wk.core.types import (
     Actor,
@@ -54,6 +54,7 @@ class SourceCall(Contract):
     cost: Cost | None = None
     error: str | None = None
     version: str | None = None
+    comments_complete: StrictBool | None = None
 
     @model_validator(mode="after")
     def _provider_null_iff_no_source(self) -> Self:

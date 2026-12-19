@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pydantic import ValidationError
 
 from h4wk.analysis.models import AnalysisResult
-from h4wk.collectors.models import Comment
+from h4wk.collectors.models import Comment, Video
 from h4wk.evidence.catalog import RunCatalog
 from h4wk.media.run import RunEvidence
 from h4wk.media.timeline import Timeline
@@ -17,6 +17,7 @@ class RunView:
     timeline: Timeline
     analysis: AnalysisResult
     comments: list[Comment]
+    video: Video
 
 
 def read_run_evidence(catalog: RunCatalog, video_id: str, run_id: str) -> RunView:
@@ -53,4 +54,4 @@ def read_run_evidence(catalog: RunCatalog, video_id: str, run_id: str) -> RunVie
         or capture.video.id != video_id
     ):
         raise ValueError("Invalid run identity")
-    return RunView(evidence, timeline, analysis, comments)
+    return RunView(evidence, timeline, analysis, comments, capture.video)

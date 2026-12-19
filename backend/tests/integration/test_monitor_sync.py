@@ -143,6 +143,11 @@ def test_source_failure_does_not_block_other_schedules(tmp_path):
             raise RuntimeError("source unavailable")
         return []
 
+    def subscribers(channel):
+        if channel == "a":
+            raise RuntimeError("subscriber source unavailable")
+        return Channel(id=channel, title="", subscriber_count=0), "fake"
+
     args = (
         engine,
         lambda: NOW,
@@ -150,13 +155,21 @@ def test_source_failure_does_not_block_other_schedules(tmp_path):
         None,
         None,
         None,
-        lambda channel: (Channel(id=channel, title=""), "fake"),
+        subscribers,
     )
     sync = MonitorSync(*args, lambda conn, channel, video: video, lambda job: None)
     sync.add_channel("a", INTERVALS, 0)
     sync.add_channel("b", INTERVALS, 0)
-    with pytest.raises(RuntimeError, match="source unavailable"):
+    sync.statistics.save_channel(Channel(id="a", title="", subscriber_count=5), "last-good", NOW)
+    with pytest.raises(ExceptionGroup, match="Monitor schedules failed") as caught:
         sync.run_due(lambda channel: [])
+    assert {str(error) for error in caught.value.exceptions} == {
+        "source unavailable",
+        "subscriber source unavailable",
+    }
+    saved = sync.statistics.channel("a")["subscriber_count"]
+    assert (saved.value, saved.source, saved.observed_at) == (5, "last-good", NOW)
+    assert sync.statistics.channel("b")["subscriber_count"].value == 0
     assert calls == ["a", "b", "a", "b"]
     assert sync.schedule.claim(NOW) is None
 
@@ -246,6 +259,56 @@ def test_legacy_channel_waits_for_initial_limit(tmp_path, limit):
         assert conn.execute(text("SELECT count(*) FROM monitor_known_videos")).scalar_one() == 2
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_discovery_only_queues_new_uploads_after_initial_sync(tmp_path, legacy):
+    engine = create_engine(f"sqlite:///{tmp_path / 'discovery.db'}")
+    clock = [NOW]
+    listed = ["initial"]
+    published = {}
+    checked, dispatched = [], []
+
+    def metadata(video_id):
+        checked.append(video_id)
+        return Video(id=video_id, channel_id="a", title="", published_at=published.get(video_id)), "fake"
+
+    def make_sync():
+        return MonitorSync(
+            engine, lambda: clock[0], lambda _: listed, metadata, None, None,
+            lambda channel: (Channel(id=channel, title=""), "fake"),
+            lambda conn, channel, video: video, dispatched.append,
+        )
+
+    sync = make_sync()
+    sync.add_channel("a", INTERVALS, 1)
+    assert dispatched == ["initial"]
+    assert checked == []
+    if legacy:
+        with engine.begin() as conn:
+            conn.exec_driver_sql("DROP TABLE monitor_channels")
+            conn.exec_driver_sql(
+                "CREATE TABLE monitor_channels (channel_id TEXT PRIMARY KEY, active INTEGER, "
+                "initialized INTEGER, initial_limit INTEGER)"
+            )
+            conn.exec_driver_sql("INSERT INTO monitor_channels VALUES ('a', 1, 1, 1)")
+            conn.exec_driver_sql('CREATE TABLE jobs ("trigger" TEXT, operation TEXT, created_at TEXT)')
+            conn.exec_driver_sql(
+                "INSERT INTO jobs VALUES ('system:monitor:a', 'collect', '2025-01-08 00:00:00')"
+            )
+
+    clock[0] += timedelta(minutes=2)
+    listed.extend(["old", "new", "undated"])
+    published.update(old=NOW - timedelta(seconds=1), new=NOW + timedelta(seconds=1))
+    sync = make_sync()
+    sync.run_due(lambda _: [])
+    assert dispatched == ["initial", "new"]
+
+    clock[0] += timedelta(minutes=1)
+    published["undated"] = NOW + timedelta(seconds=2)
+    sync.run_due(lambda _: [])
+    assert dispatched == ["initial", "new", "undated"]
+    assert checked == ["old", "new", "undated", "undated"]
+
+
 def test_monitor_lifecycle(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'monitor.db'}")
     calls, dispatched = [], []
@@ -305,6 +368,18 @@ def test_monitor_lifecycle(tmp_path):
     for claim in claims:
         sync.comments.ack(claim)
     sync.archive("a")
+    sync = MonitorSync(
+        engine,
+        lambda: NOW,
+        lambda channel: ["recent", "old", "missing"],
+        metadata,
+        pages,
+        video_stats,
+        lambda channel: (Channel(id=channel, title="", subscriber_count=2), "channel"),
+        job,
+        dispatched.append,
+    )
+    assert sync.schedule.claim(NOW) is None
     sync.restore("a")
     sync.run_due(lambda channel: videos if channel == "a" else [])
     assert sync.comments.claim() is None
@@ -348,3 +423,34 @@ def test_job_creation_rolls_back_and_dispatch_failure_survives_restart(tmp_path)
         assert conn.execute(text("SELECT count(*) FROM monitor_known_videos")).scalar_one() == 1
     # Dispatch không được thử lại ở đây; worker phải khôi phục job queued bền vững.
     assert retried == []
+
+
+def test_failed_video_does_not_block_later_videos(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'videos.db'}")
+    attempted = []
+
+    def statistics(video_id):
+        attempted.append(video_id)
+        if video_id == "v1":
+            raise RuntimeError("source unavailable")
+        return Video(id=video_id, channel_id="a", title="", view_count=3), "fake"
+
+    sync = MonitorSync(
+        engine,
+        lambda: NOW,
+        lambda _: [],
+        None,
+        lambda _: [],
+        statistics,
+        lambda channel: (Channel(id=channel, title=""), "fake"),
+        lambda *args: "job",
+        lambda _: None,
+    )
+    sync.add_channel("a", INTERVALS, 0)
+    with pytest.raises(RuntimeError, match="source unavailable"):
+        sync.run_due(
+            lambda _: [
+                Video(id=v, channel_id="a", title="", published_at=NOW) for v in ("v1", "v2")
+            ]
+        )
+    assert attempted == ["v1", "v2"]

@@ -39,6 +39,37 @@ def finding(comment_id, content, severity="high", kind="comment"):
     )
 
 
+def test_deferred_failure_does_not_block_next_comment(store, monkeypatch):
+    from h4wk.analysis.providers import ProviderFailure
+    from h4wk.monitor import comments
+
+    clock = NOW.timestamp()
+    monkeypatch.setattr(comments, "time", lambda: clock)
+
+    ingest(store, "bad", comment_id="a")
+    ingest(store, "good", comment_id="b")
+    seen = []
+
+    def analyze(claim):
+        seen.append(claim.comment_id)
+        if claim.comment_id == "a":
+            raise ProviderFailure([])
+        return [finding(claim.comment_id, claim.text)]
+
+    with pytest.raises(ProviderFailure):
+        process_one(store, analyze, retry_delay=60)
+    assert process_one(store, analyze, retry_delay=60)
+    store.recover()
+    assert not process_one(store, analyze, retry_delay=60)
+    clock += 60
+    with pytest.raises(ProviderFailure):
+        process_one(store, analyze, retry_delay=60)
+    assert not process_one(store, analyze, retry_delay=60)
+    assert seen == ["a", "b", "a"]
+    ingest(store, "edited", second=1, comment_id="a")
+    assert store.claim().text == "edited"
+
+
 def test_replace_only_comment_and_preserve_review(store):
     other = finding("video", "other", kind="video")
     service.apply("v", [other], 0, True)

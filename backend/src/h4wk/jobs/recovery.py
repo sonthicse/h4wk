@@ -29,7 +29,12 @@ def recover(queue: Literal["default", "gpu"]) -> list[str]:
     started = {"collect": pipeline.collect, "media": pipeline.media, "analyze": pipeline.analyze}
     recovered = []
     for job in jobs:
-        if job.operation is None:
+        if job.trigger.startswith("system:watchlist:") or job.operation not in {
+            "collect",
+            "recollect",
+            "analyze",
+            "reanalyze",
+        }:
             logging.getLogger(__name__).warning(
                 "Skipping unfinished job with unknown operation: %s", job.id
             )

@@ -6,6 +6,7 @@ import PriorityList from '@/components/settings/sources/PriorityList'
 import SourceCard from '@/components/settings/sources/SourceCard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -63,7 +64,10 @@ function SourcesForm({ data }: { data: SourcesSettings }) {
       }
     },
     onSuccess: () => setJustSaved(true),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['sources-settings'] }),
+    onSettled: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['sources-settings'] }),
+      queryClient.invalidateQueries({ queryKey: ['dashboard', 'sources'] }),
+    ]),
   })
 
   const hasNewKey = Object.values(draft.keys).some(Boolean)
@@ -81,11 +85,54 @@ function SourcesForm({ data }: { data: SourcesSettings }) {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2 className="text-lg font-semibold">Collection sources</h2>
+    <Card>
+      <CardHeader><CardTitle><h2>Data Sources</h2></CardTitle><CardDescription>Configure collection providers and priority by data type.</CardDescription></CardHeader>
+      <CardContent className="space-y-4">
+      <div className="space-y-3">
+        {data.sources.map((s) => (
+          <SourceCard
+            key={s.name}
+            source={s}
+            enabled={draft.enabled[s.name]}
+            saving={save.isPending}
+            onEnabledChange={(v) => edit({ enabled: { ...draft.enabled, [s.name]: v } })}
+            newKey={draft.keys[s.name] ?? ''}
+            onNewKeyChange={(v) => edit({ keys: { ...draft.keys, [s.name]: v } })}
+          />
+        ))}
+      </div>
+
+      <section className="space-y-3 rounded-md border p-3">
+        <h3 className="font-medium">Source priority by data type</h3>
+        <div>
+          <p className="text-sm text-muted-foreground">
+            For each data type, the first source is tried first. The next one is used only when the one before fails.
+            Add sources to set their order. Unlisted sources follow in backend default order; unsupported sources are skipped.
+          </p>
+        </div>
+        {emptyCaps.length > 0 && (
+          <Alert variant="destructive">
+            <AlertTitle>{emptyCaps.length === 1 ? 'A data type has' : `${emptyCaps.length} data types have`} no enabled source in saved settings</AlertTitle>
+            <AlertDescription>{emptyCaps.join(', ')}</AlertDescription>
+          </Alert>
+        )}
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+          {caps.map((cap) => (
+            <PriorityList
+              key={cap}
+              cap={cap}
+              order={draft.priority[cap]}
+              sources={data.sources.map((s) => s.name)}
+              enabled={draft.enabled}
+              paused={paused}
+              changed={JSON.stringify(draft.priority[cap]) !== JSON.stringify(saved.priority[cap])}
+              onChange={(order) => edit({ priority: { ...draft.priority, [cap]: order } })}
+            />
+          ))}
+        </div>
+      </section>
         <div className="flex flex-wrap items-center gap-3">
-          {save.isError && <span className="text-sm text-destructive">{save.error.message}</span>}
+          {save.isError && <span role="alert" className="text-sm text-destructive">{save.error.message}</span>}
           {dirty ? (
             <Badge variant="outline" className="border-amber-500 text-amber-600">
               Unsaved changes
@@ -107,54 +154,11 @@ function SourcesForm({ data }: { data: SourcesSettings }) {
           </Button>
           <Button disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
             {save.isPending && <LoaderCircleIcon animate />}
-            {save.isPending ? 'Saving…' : 'Save'}
+            {save.isPending ? 'Saving…' : 'Save settings'}
           </Button>
         </div>
-      </div>
-
-      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {data.sources.map((s) => (
-          <SourceCard
-            key={s.name}
-            source={s}
-            enabled={draft.enabled[s.name]}
-            onEnabledChange={(v) => edit({ enabled: { ...draft.enabled, [s.name]: v } })}
-            newKey={draft.keys[s.name] ?? ''}
-            onNewKeyChange={(v) => edit({ keys: { ...draft.keys, [s.name]: v } })}
-          />
-        ))}
-      </div>
-
-      <section className="space-y-3">
-        <div>
-          <h2 className="text-lg font-semibold">Source priority</h2>
-          <p className="text-sm text-muted-foreground">
-            For each data type, the first source is tried first. The next one is used only when the one before fails.
-            Add sources to set their order. Unlisted sources follow in backend default order; unsupported sources are skipped.
-          </p>
-        </div>
-        {emptyCaps.length > 0 && (
-          <Alert variant="destructive">
-            <AlertTitle>{emptyCaps.length === 1 ? 'A data type has' : `${emptyCaps.length} data types have`} no enabled source in saved settings</AlertTitle>
-            <AlertDescription>{emptyCaps.join(', ')}</AlertDescription>
-          </Alert>
-        )}
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {caps.map((cap) => (
-            <PriorityList
-              key={cap}
-              cap={cap}
-              order={draft.priority[cap]}
-              sources={data.sources.map((s) => s.name)}
-              enabled={draft.enabled}
-              paused={paused}
-              changed={JSON.stringify(draft.priority[cap]) !== JSON.stringify(saved.priority[cap])}
-              onChange={(order) => edit({ priority: { ...draft.priority, [cap]: order } })}
-            />
-          ))}
-        </div>
-      </section>
-    </div>
+      </CardContent>
+    </Card>
   )
 }
 

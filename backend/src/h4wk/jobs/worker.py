@@ -53,9 +53,7 @@ def main() -> None:
     if queue == "gpu":
         args = ["h4wk.jobs.queue.huey_gpu", "-w", "1"]
     else:
-        from h4wk.jobs.lanes import worker_threads
-
-        args = ["h4wk.jobs.queue.huey", "-w", str(worker_threads())]
+        args = ["h4wk.jobs.queue.huey", "-w", "4"]
     sys.argv = [sys.argv[0], *args]
     consumer_main()
 

@@ -164,6 +164,21 @@
               "default": 20,
               "title": "Limit"
             }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "priority",
+                "newest",
+                "recent"
+              ],
+              "type": "string",
+              "default": "priority",
+              "title": "Sort"
+            }
           }
         ],
         "responses": {
@@ -235,6 +250,56 @@
         }
       }
     },
+    "/api/alerts/{video_id}/preview": {
+      "get": {
+        "tags": [
+          "alerts"
+        ],
+        "summary": "Preview",
+        "operationId": "preview_api_alerts__video_id__preview_get",
+        "parameters": [
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AlertPreview"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Preview Api Alerts  Video Id  Preview Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/alerts/{video_id}/decisions": {
       "post": {
         "tags": [
@@ -258,7 +323,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/h4wk__api__alerts__DecisionBody"
+                "$ref": "#/components/schemas/DecisionBody"
               }
             }
           }
@@ -789,51 +854,6 @@
         }
       }
     },
-    "/api/reanalyze": {
-      "post": {
-        "tags": [
-          "jobs"
-        ],
-        "summary": "Reanalyze",
-        "operationId": "reanalyze_api_reanalyze_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReanalyzeBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Job"
-                  },
-                  "type": "array",
-                  "title": "Response Reanalyze Api Reanalyze Post"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/jobs": {
       "get": {
         "tags": [
@@ -1064,22 +1084,63 @@
         }
       }
     },
-    "/api/findings": {
+    "/api/monitor/videos": {
       "get": {
         "tags": [
-          "jobs"
+          "monitor"
         ],
-        "summary": "Findings",
-        "operationId": "findings_api_findings_get",
+        "summary": "List Monitor Videos",
+        "operationId": "list_monitor_videos_api_monitor_videos_get",
         "parameters": [
           {
-            "name": "latest_only",
+            "name": "channel_id",
             "in": "query",
             "required": false,
             "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Latest Only"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
             }
           }
         ],
@@ -1089,11 +1150,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Finding"
-                  },
-                  "title": "Response Findings Api Findings Get"
+                  "$ref": "#/components/schemas/MonitorVideoPage"
                 }
               }
             }
@@ -1104,6 +1161,62 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/monitor/videos/{video_id}/thumbnail": {
+      "get": {
+        "tags": [
+          "monitor"
+        ],
+        "summary": "Video Thumbnail",
+        "operationId": "video_thumbnail_api_monitor_videos__video_id__thumbnail_get",
+        "parameters": [
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/monitor/comment-queue": {
+      "get": {
+        "tags": [
+          "monitor"
+        ],
+        "summary": "Get Monitor Comment Queue",
+        "operationId": "get_monitor_comment_queue_api_monitor_comment_queue_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorCommentQueue"
                 }
               }
             }
@@ -1131,6 +1244,17 @@
               "type": "string",
               "default": "monitored",
               "title": "Scope"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Q"
             }
           },
           {
@@ -1382,424 +1506,6 @@
         }
       }
     },
-    "/api/review/queue": {
-      "get": {
-        "tags": [
-          "review"
-        ],
-        "summary": "Review Queue",
-        "operationId": "review_queue_api_review_queue_get",
-        "parameters": [
-          {
-            "name": "video",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Video"
-            }
-          },
-          {
-            "name": "source_kind",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/SourceKind"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Source Kind"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "unreviewed",
-                    "confirmed",
-                    "rejected",
-                    "needs_info"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Status"
-            }
-          },
-          {
-            "name": "latest_only",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Latest Only"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/QueueItem"
-                  },
-                  "title": "Response Review Queue Api Review Queue Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/findings/{finding_id}/decisions": {
-      "get": {
-        "tags": [
-          "review"
-        ],
-        "summary": "Finding Decisions",
-        "operationId": "finding_decisions_api_findings__finding_id__decisions_get",
-        "parameters": [
-          {
-            "name": "finding_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Finding Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ReviewDecision"
-                  },
-                  "title": "Response Finding Decisions Api Findings  Finding Id  Decisions Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/findings/{finding_id}/decision": {
-      "post": {
-        "tags": [
-          "review"
-        ],
-        "summary": "Decide",
-        "operationId": "decide_api_findings__finding_id__decision_post",
-        "parameters": [
-          {
-            "name": "finding_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Finding Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/h4wk__api__review__DecisionBody"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReviewDecision"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/review/videos": {
-      "get": {
-        "tags": [
-          "review"
-        ],
-        "summary": "Video Queue",
-        "operationId": "video_queue_api_review_videos_get",
-        "parameters": [
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "unreviewed",
-                    "confirmed",
-                    "rejected",
-                    "needs_info"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Status"
-            }
-          },
-          {
-            "name": "latest_only",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": true,
-              "title": "Latest Only"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/VideoQueueItem"
-                  },
-                  "title": "Response Video Queue Api Review Videos Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/videos/{video_id}/verdict": {
-      "get": {
-        "tags": [
-          "review"
-        ],
-        "summary": "Video Verdict",
-        "operationId": "video_verdict_api_videos__video_id__verdict_get",
-        "parameters": [
-          {
-            "name": "video_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Video Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VideoVerdictDetail"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Verdict not found"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/videos/{video_id}/decision": {
-      "post": {
-        "tags": [
-          "review"
-        ],
-        "summary": "Decide Video",
-        "operationId": "decide_video_api_videos__video_id__decision_post",
-        "parameters": [
-          {
-            "name": "video_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Video Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VideoDecisionBody"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VideoReviewDecision"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Verdict not found"
-          },
-          "409": {
-            "description": "Verdict changed"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/videos": {
-      "get": {
-        "tags": [
-          "videos"
-        ],
-        "summary": "List Videos",
-        "operationId": "list_videos_api_videos_get",
-        "parameters": [
-          {
-            "name": "latest_only",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Latest Only"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/VideoSummary"
-                  },
-                  "title": "Response List Videos Api Videos Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/videos/{video_id}": {
       "get": {
         "tags": [
@@ -2024,6 +1730,116 @@
         }
       }
     },
+    "/api/videos/{video_id}/comment-evidence": {
+      "get": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Get Comment Evidence",
+        "operationId": "get_comment_evidence_api_videos__video_id__comment_evidence_get",
+        "parameters": [
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          },
+          {
+            "name": "evidence_video_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evidence Video Id"
+            }
+          },
+          {
+            "name": "comment_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Comment Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Version"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "parent_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parent Id"
+            }
+          },
+          {
+            "name": "parent_version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parent Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentEvidence"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/videos/{video_id}/media": {
       "get": {
         "tags": [
@@ -2055,6 +1871,16 @@
                 }
               ],
               "title": "Capture"
+            }
+          },
+          {
+            "name": "original",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Original"
             }
           }
         ],
@@ -2436,6 +2262,56 @@
           },
           "206": {
             "description": "Partial video"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/video-catalog/{video_id}/media-evidence": {
+      "get": {
+        "tags": [
+          "video-catalog"
+        ],
+        "summary": "Get Saved Media",
+        "operationId": "get_saved_media_api_video_catalog__video_id__media_evidence_get",
+        "parameters": [
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SavedMedia"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Saved Media Api Video Catalog  Video Id  Media Evidence Get"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -2833,244 +2709,6 @@
         }
       }
     },
-    "/api/watchlist": {
-      "get": {
-        "tags": [
-          "watchlist"
-        ],
-        "summary": "List Watchlist",
-        "operationId": "list_watchlist_api_watchlist_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/WatchItem"
-                  },
-                  "type": "array",
-                  "title": "Response List Watchlist Api Watchlist Get"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "watchlist"
-        ],
-        "summary": "Add Watch",
-        "operationId": "add_watch_api_watchlist_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WatchCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WatchItem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/watchlist/{item_id}": {
-      "patch": {
-        "tags": [
-          "watchlist"
-        ],
-        "summary": "Update Watch",
-        "operationId": "update_watch_api_watchlist__item_id__patch",
-        "parameters": [
-          {
-            "name": "item_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Item Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WatchUpdate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WatchItem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "watchlist"
-        ],
-        "summary": "Delete Watch",
-        "operationId": "delete_watch_api_watchlist__item_id__delete",
-        "parameters": [
-          {
-            "name": "item_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Item Id"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/watchlist/{item_id}/check": {
-      "post": {
-        "tags": [
-          "watchlist"
-        ],
-        "summary": "Check Now",
-        "operationId": "check_now_api_watchlist__item_id__check_post",
-        "parameters": [
-          {
-            "name": "item_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Item Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CheckResult"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/events": {
-      "get": {
-        "tags": [
-          "events"
-        ],
-        "summary": "List Events",
-        "operationId": "list_events_api_events_get",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 50,
-              "title": "Limit"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Event"
-                  },
-                  "title": "Response List Events Api Events Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/dashboard/alerts": {
       "get": {
         "tags": [
@@ -3099,18 +2737,6 @@
         ],
         "summary": "Dashboard",
         "operationId": "dashboard_api_dashboard_get",
-        "parameters": [
-          {
-            "name": "latest_only",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Latest Only"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3118,16 +2744,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Dashboard"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3505,66 +3121,6 @@
         }
       }
     },
-    "/api/settings/watchlist": {
-      "get": {
-        "tags": [
-          "settings"
-        ],
-        "summary": "Get Watchlist Settings",
-        "operationId": "get_watchlist_settings_api_settings_watchlist_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WatchlistSettingsView"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "settings"
-        ],
-        "summary": "Put Watchlist Settings",
-        "operationId": "put_watchlist_settings_api_settings_watchlist_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WatchlistSettingsUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WatchlistSettingsView"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/settings/jev": {
       "get": {
         "tags": [
@@ -3646,75 +3202,6 @@
         }
       }
     },
-    "/api/settings/jev/usage": {
-      "get": {
-        "tags": [
-          "settings"
-        ],
-        "summary": "Jev Usage",
-        "operationId": "jev_usage_api_settings_jev_usage_get",
-        "parameters": [
-          {
-            "name": "period",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "enum": [
-                "today",
-                "7d",
-                "30d"
-              ],
-              "type": "string",
-              "default": "7d",
-              "title": "Period"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JevUsage"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/settings/jev/test": {
-      "post": {
-        "tags": [
-          "settings"
-        ],
-        "summary": "Test Jev",
-        "operationId": "test_jev_api_settings_jev_test_post",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JevTestResult"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/health": {
       "get": {
         "summary": "Health",
@@ -3733,6 +3220,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Background worker stopped"
           }
         }
       }
@@ -3876,13 +3366,29 @@
           },
           "by_severity": {
             "$ref": "#/components/schemas/AlertSeverityCounts"
+          },
+          "by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "pending",
+                "confirmed",
+                "false_positive",
+                "needs_evidence"
+              ]
+            },
+            "type": "object",
+            "title": "By Status"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "pending",
-          "by_severity"
+          "by_severity",
+          "by_status"
         ],
         "title": "AlertDashboard"
       },
@@ -3907,6 +3413,50 @@
           "total"
         ],
         "title": "AlertPage"
+      },
+      "AlertPreview": {
+        "properties": {
+          "capture": {
+            "type": "string",
+            "pattern": "^\\d{8}T\\d{6}$",
+            "title": "Capture"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "thumbnail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "capture",
+          "title",
+          "channel",
+          "thumbnail"
+        ],
+        "title": "AlertPreview"
       },
       "AlertSeverityCounts": {
         "properties": {
@@ -3981,6 +3531,34 @@
           "active": {
             "type": "boolean",
             "title": "Active"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "finding_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Finding Count",
+            "default": 0
           }
         },
         "additionalProperties": false,
@@ -4119,6 +3697,32 @@
         ],
         "title": "Cap"
       },
+      "CaptureCoverage": {
+        "properties": {
+          "what": {
+            "$ref": "#/components/schemas/Cap"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "collected",
+              "empty",
+              "partial",
+              "unavailable",
+              "not_requested",
+              "unknown"
+            ],
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "what",
+          "status"
+        ],
+        "title": "CaptureCoverage"
+      },
       "CaptureDetail": {
         "properties": {
           "manifest": {
@@ -4130,12 +3734,21 @@
             },
             "type": "array",
             "title": "Files"
+          },
+          "coverage": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureCoverage"
+            },
+            "type": "array",
+            "title": "Coverage"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "manifest",
-          "files"
+          "files",
+          "coverage"
         ],
         "title": "CaptureDetail"
       },
@@ -4246,6 +3859,16 @@
             },
             "type": "array",
             "title": "Runs"
+          },
+          "latest_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -4253,7 +3876,8 @@
         "required": [
           "video",
           "captures",
-          "runs"
+          "runs",
+          "latest_run"
         ],
         "title": "CatalogDetail"
       },
@@ -4301,6 +3925,10 @@
           "question": {
             "type": "string",
             "title": "Question"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "title": "Incomplete"
           }
         },
         "additionalProperties": false,
@@ -4311,7 +3939,8 @@
           "status",
           "base_version",
           "model",
-          "question"
+          "question",
+          "incomplete"
         ],
         "title": "CatalogRun"
       },
@@ -4336,6 +3965,9 @@
             },
             "type": "array",
             "title": "Comments"
+          },
+          "video": {
+            "$ref": "#/components/schemas/Video"
           }
         },
         "additionalProperties": false,
@@ -4345,7 +3977,8 @@
           "run",
           "evidence",
           "analysis",
-          "comments"
+          "comments",
+          "video"
         ],
         "title": "CatalogRunDetail"
       },
@@ -4409,22 +4042,6 @@
           "version"
         ],
         "title": "CatalogVideo"
-      },
-      "Category": {
-        "type": "string",
-        "enum": [
-          "insult",
-          "unsupported_accusation",
-          "fabrication",
-          "incitement",
-          "state_secret",
-          "violence",
-          "hate",
-          "forgery",
-          "legitimate_criticism",
-          "neutral"
-        ],
-        "title": "Category"
       },
       "Channel": {
         "properties": {
@@ -4549,36 +4166,11 @@
         ],
         "title": "Channel"
       },
-      "CheckResult": {
-        "properties": {
-          "new_videos": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "New Videos"
-          },
-          "checked_at": {
-            "type": "string",
-            "title": "Checked At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "new_videos",
-          "checked_at"
-        ],
-        "title": "CheckResult"
-      },
       "CollectBody": {
         "properties": {
           "url": {
             "type": "string",
             "title": "Url"
-          },
-          "level": {
-            "$ref": "#/components/schemas/CollectLevel",
-            "default": "full"
           },
           "force": {
             "type": "boolean",
@@ -4586,6 +4178,7 @@
             "default": false
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "url"
@@ -4676,14 +4269,99 @@
         ],
         "title": "Comment"
       },
-      "Confidence": {
-        "type": "string",
-        "enum": [
-          "unverified",
-          "likely",
-          "highly_likely"
+      "CommentEvidence": {
+        "properties": {
+          "comment": {
+            "$ref": "#/components/schemas/Comment"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Comment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "historical": {
+            "type": "boolean",
+            "title": "Historical"
+          },
+          "observed": {
+            "type": "boolean",
+            "title": "Observed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "comment",
+          "parent",
+          "historical",
+          "observed"
         ],
-        "title": "Confidence"
+        "title": "CommentEvidence"
+      },
+      "CommentRef": {
+        "properties": {
+          "video_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Video Id"
+          },
+          "comment_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Comment Id"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Version"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "monitor",
+              "run"
+            ],
+            "title": "Kind"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "parent_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "video_id",
+          "comment_id",
+          "version",
+          "kind"
+        ],
+        "title": "CommentRef"
       },
       "Cost": {
         "properties": {
@@ -4730,14 +4408,33 @@
             "type": "integer",
             "title": "Capture Count"
           },
-          "findings_by_severity": {
-            "$ref": "#/components/schemas/SeverityCounts"
+          "running_jobs": {
+            "type": "integer",
+            "title": "Running Jobs"
           },
-          "findings_by_status": {
-            "$ref": "#/components/schemas/StatusCounts"
+          "featured_video": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeaturedVideo"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "videos_by_review_status": {
-            "$ref": "#/components/schemas/StatusCounts"
+          "video_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Video Status"
+          },
+          "coverage": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Coverage"
           },
           "activity": {
             "items": {
@@ -4745,46 +4442,6 @@
             },
             "type": "array",
             "title": "Activity"
-          },
-          "youtube_quota": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Usage"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "supadata_credits": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Usage"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "jev_usage": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/JevMonthUsage"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "top_video": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TopVideo"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "type": "object",
@@ -4792,14 +4449,11 @@
           "channel_count",
           "video_count",
           "capture_count",
-          "findings_by_severity",
-          "findings_by_status",
-          "videos_by_review_status",
-          "activity",
-          "youtube_quota",
-          "supadata_credits",
-          "jev_usage",
-          "top_video"
+          "running_jobs",
+          "featured_video",
+          "video_status",
+          "coverage",
+          "activity"
         ],
         "title": "Dashboard"
       },
@@ -4814,16 +4468,16 @@
             "type": "integer",
             "title": "Captures"
           },
-          "findings": {
+          "analyzed": {
             "type": "integer",
-            "title": "Findings"
+            "title": "Analyzed"
           }
         },
         "type": "object",
         "required": [
           "date",
           "captures",
-          "findings"
+          "analyzed"
         ],
         "title": "DayActivity"
       },
@@ -4880,6 +4534,36 @@
         ],
         "title": "Decision"
       },
+      "DecisionBody": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Version"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "false_positive",
+              "needs_evidence"
+            ],
+            "title": "Status"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "status"
+        ],
+        "title": "DecisionBody"
+      },
       "Entity": {
         "properties": {
           "id": {
@@ -4918,6 +4602,21 @@
               }
             ],
             "title": "Description"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "organization"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
           }
         },
         "additionalProperties": false,
@@ -4961,8 +4660,24 @@
               }
             ],
             "title": "Description"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "organization"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name"
@@ -5007,6 +4722,21 @@
               }
             ],
             "title": "Description"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "organization"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
           },
           "ref_counts": {
             "$ref": "#/components/schemas/RefCounts"
@@ -5073,37 +4803,38 @@
               }
             ],
             "title": "Description"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "organization"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "EntityUpdate"
       },
-      "Event": {
+      "FeaturedVideo": {
         "properties": {
           "id": {
-            "type": "integer",
+            "type": "string",
             "title": "Id"
           },
-          "at": {
+          "title": {
             "type": "string",
-            "title": "At"
+            "title": "Title"
           },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "channel_added",
-              "new_video",
-              "job_done",
-              "job_failed",
-              "review"
-            ],
-            "title": "Kind"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          },
-          "watch_item": {
+          "channel": {
             "anyOf": [
               {
                 "type": "string"
@@ -5112,9 +4843,20 @@
                 "type": "null"
               }
             ],
-            "title": "Watch Item"
+            "title": "Channel"
           },
-          "video_id": {
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "preview_url": {
             "anyOf": [
               {
                 "type": "string"
@@ -5123,9 +4865,9 @@
                 "type": "null"
               }
             ],
-            "title": "Video Id"
+            "title": "Preview Url"
           },
-          "video_title": {
+          "media_url": {
             "anyOf": [
               {
                 "type": "string"
@@ -5134,20 +4876,9 @@
                 "type": "null"
               }
             ],
-            "title": "Video Title"
+            "title": "Media Url"
           },
-          "channel_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Channel Title"
-          },
-          "findings": {
+          "media_height": {
             "anyOf": [
               {
                 "type": "integer"
@@ -5156,9 +4887,9 @@
                 "type": "null"
               }
             ],
-            "title": "Findings"
+            "title": "Media Height"
           },
-          "error": {
+          "video_codec": {
             "anyOf": [
               {
                 "type": "string"
@@ -5167,59 +4898,34 @@
                 "type": "null"
               }
             ],
-            "title": "Error"
+            "title": "Video Codec"
           },
-          "job": {
+          "audio_codec": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/EventJob"
+                "type": "string"
               },
               {
                 "type": "null"
               }
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "at",
-          "kind",
-          "message",
-          "watch_item",
-          "video_id",
-          "video_title",
-          "channel_title",
-          "findings",
-          "error",
-          "job"
-        ],
-        "title": "Event"
-      },
-      "EventJob": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "waiting",
-              "queued",
-              "running",
-              "done",
-              "failed"
             ],
-            "title": "Status"
+            "title": "Audio Codec"
+          },
+          "finding_count": {
+            "type": "integer",
+            "title": "Finding Count"
           }
         },
         "type": "object",
         "required": [
           "id",
-          "status"
+          "title",
+          "channel",
+          "duration_s",
+          "preview_url",
+          "finding_count"
         ],
-        "title": "EventJob"
+        "title": "FeaturedVideo"
       },
       "FileEntry": {
         "properties": {
@@ -5290,198 +4996,6 @@
           "unexpected"
         ],
         "title": "FileStatus"
-      },
-      "Finding": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^f_[0-9A-HJKMNP-TV-Z]{26}$",
-            "title": "Id"
-          },
-          "run_id": {
-            "type": "string",
-            "title": "Run Id"
-          },
-          "video_id": {
-            "type": "string",
-            "title": "Video Id"
-          },
-          "capture": {
-            "type": "string",
-            "pattern": "^\\d{8}T\\d{6}$",
-            "title": "Capture"
-          },
-          "analyzer": {
-            "type": "string",
-            "enum": [
-              "static",
-              "jev"
-            ],
-            "title": "Analyzer"
-          },
-          "analyzer_version": {
-            "type": "string",
-            "title": "Analyzer Version"
-          },
-          "model": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ModelRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "source_kind": {
-            "$ref": "#/components/schemas/SourceKind"
-          },
-          "triggers": {
-            "items": {
-              "$ref": "#/components/schemas/h4wk__analysis__models__Trigger"
-            },
-            "type": "array",
-            "title": "Triggers",
-            "default": []
-          },
-          "segment_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Segment Id"
-          },
-          "comment_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Comment Id"
-          },
-          "start": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Start"
-          },
-          "end": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "End"
-          },
-          "quote": {
-            "type": "string",
-            "title": "Quote",
-            "default": ""
-          },
-          "frame": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Frame"
-          },
-          "bbox": {
-            "anyOf": [
-              {
-                "prefixItems": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "number"
-                  }
-                ],
-                "type": "array",
-                "maxItems": 4,
-                "minItems": 4
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bbox"
-          },
-          "entity": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Entity"
-          },
-          "category": {
-            "$ref": "#/components/schemas/Category"
-          },
-          "severity": {
-            "$ref": "#/components/schemas/Severity"
-          },
-          "confidence": {
-            "$ref": "#/components/schemas/Confidence"
-          },
-          "reason": {
-            "type": "string",
-            "title": "Reason"
-          },
-          "occurrences": {
-            "items": {
-              "$ref": "#/components/schemas/Occurrence"
-            },
-            "type": "array",
-            "title": "Occurrences",
-            "default": []
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "id",
-          "run_id",
-          "video_id",
-          "capture",
-          "analyzer",
-          "analyzer_version",
-          "source_kind",
-          "category",
-          "severity",
-          "confidence",
-          "reason"
-        ],
-        "title": "Finding"
       },
       "FindingBody": {
         "properties": {
@@ -5556,6 +5070,27 @@
               }
             ],
             "title": "Quote"
+          },
+          "comment_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
           }
         },
         "additionalProperties": false,
@@ -5723,80 +5258,6 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
-      "JevError": {
-        "properties": {
-          "at": {
-            "type": "string",
-            "title": "At"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "source": {
-            "type": "string",
-            "title": "Source"
-          },
-          "video_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Video Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "at",
-          "status",
-          "source",
-          "video_id"
-        ],
-        "title": "JevError"
-      },
-      "JevMonthUsage": {
-        "properties": {
-          "requests": {
-            "type": "integer",
-            "title": "Requests"
-          },
-          "input_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Input Tokens",
-            "description": "Input tokens reported by TypeSafe, if available."
-          },
-          "output_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Tokens",
-            "description": "Output tokens reported by TypeSafe, if available."
-          }
-        },
-        "type": "object",
-        "required": [
-          "requests",
-          "input_tokens",
-          "output_tokens"
-        ],
-        "title": "JevMonthUsage"
-      },
       "JevSettingsView": {
         "properties": {
           "key": {
@@ -5808,201 +5269,6 @@
           "key"
         ],
         "title": "JevSettingsView"
-      },
-      "JevSourceUsage": {
-        "properties": {
-          "source": {
-            "type": "string",
-            "title": "Source"
-          },
-          "requests": {
-            "type": "integer",
-            "title": "Requests"
-          },
-          "input_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Input Tokens",
-            "description": "Input tokens reported by TypeSafe, if available."
-          },
-          "output_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Tokens",
-            "description": "Output tokens reported by TypeSafe, if available."
-          },
-          "kept": {
-            "type": "integer",
-            "title": "Kept"
-          },
-          "errors": {
-            "type": "integer",
-            "title": "Errors"
-          }
-        },
-        "type": "object",
-        "required": [
-          "source",
-          "requests",
-          "input_tokens",
-          "output_tokens",
-          "kept",
-          "errors"
-        ],
-        "title": "JevSourceUsage"
-      },
-      "JevTestResult": {
-        "properties": {
-          "ok": {
-            "type": "boolean",
-            "title": "Ok"
-          },
-          "model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model"
-          },
-          "latency_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Latency Ms"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          }
-        },
-        "type": "object",
-        "required": [
-          "ok"
-        ],
-        "title": "JevTestResult"
-      },
-      "JevUsage": {
-        "properties": {
-          "period": {
-            "type": "string",
-            "enum": [
-              "today",
-              "7d",
-              "30d"
-            ],
-            "title": "Period"
-          },
-          "since": {
-            "type": "string",
-            "title": "Since"
-          },
-          "until": {
-            "type": "string",
-            "title": "Until"
-          },
-          "requests": {
-            "type": "integer",
-            "title": "Requests"
-          },
-          "image_requests": {
-            "type": "integer",
-            "title": "Image Requests"
-          },
-          "input_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Input Tokens",
-            "description": "Input tokens reported by TypeSafe, if available."
-          },
-          "output_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Tokens",
-            "description": "Output tokens reported by TypeSafe, if available."
-          },
-          "kept": {
-            "type": "integer",
-            "title": "Kept"
-          },
-          "errors": {
-            "type": "integer",
-            "title": "Errors"
-          },
-          "retries_429": {
-            "type": "integer",
-            "title": "Retries 429"
-          },
-          "by_source": {
-            "items": {
-              "$ref": "#/components/schemas/JevSourceUsage"
-            },
-            "type": "array",
-            "title": "By Source"
-          },
-          "recent_errors": {
-            "items": {
-              "$ref": "#/components/schemas/JevError"
-            },
-            "type": "array",
-            "title": "Recent Errors"
-          }
-        },
-        "type": "object",
-        "required": [
-          "period",
-          "since",
-          "until",
-          "requests",
-          "image_requests",
-          "input_tokens",
-          "output_tokens",
-          "kept",
-          "errors",
-          "retries_429",
-          "by_source",
-          "recent_errors"
-        ],
-        "title": "JevUsage"
       },
       "Job": {
         "properties": {
@@ -6066,6 +5332,28 @@
               }
             ],
             "title": "Run Id"
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation"
+          },
+          "analysis_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Job Id"
           },
           "error": {
             "anyOf": [
@@ -6136,11 +5424,148 @@
         ],
         "title": "JobEventPage"
       },
+      "JobListItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "video_id": {
+            "type": "string",
+            "title": "Video Id"
+          },
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "trigger": {
+            "type": "string",
+            "title": "Trigger"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "progress": {
+            "type": "integer",
+            "title": "Progress"
+          },
+          "capture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capture"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation"
+          },
+          "analysis_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Job Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "video_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Title"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "target",
+          "video_id",
+          "level",
+          "trigger",
+          "status",
+          "step",
+          "progress",
+          "capture",
+          "run_id",
+          "error",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "JobListItem"
+      },
       "JobPage": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/Job"
+              "$ref": "#/components/schemas/JobListItem"
             },
             "type": "array",
             "title": "Items"
@@ -6302,36 +5727,6 @@
         ],
         "title": "KeyInfo"
       },
-      "LatestVideo": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "published_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Published At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "title",
-          "published_at"
-        ],
-        "title": "LatestVideo"
-      },
       "LoginBody": {
         "properties": {
           "username": {
@@ -6371,7 +5766,7 @@
             "title": "Collector"
           },
           "trigger": {
-            "$ref": "#/components/schemas/h4wk__evidence__models__Trigger"
+            "$ref": "#/components/schemas/Trigger"
           },
           "level": {
             "$ref": "#/components/schemas/CollectLevel"
@@ -6435,25 +5830,6 @@
         ],
         "title": "Me"
       },
-      "ModelRef": {
-        "properties": {
-          "provider": {
-            "type": "string",
-            "title": "Provider"
-          },
-          "model": {
-            "type": "string",
-            "title": "Model"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "provider",
-          "model"
-        ],
-        "title": "ModelRef"
-      },
       "MonitorChannel": {
         "properties": {
           "id": {
@@ -6463,6 +5839,57 @@
           "active": {
             "type": "boolean",
             "title": "Active"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handle"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "subscriber_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscriber Count"
+          },
+          "workspace_videos": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Workspace Videos",
+            "default": 0
           }
         },
         "additionalProperties": false,
@@ -6482,6 +5909,90 @@
           "active": {
             "type": "boolean",
             "title": "Active"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handle"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "subscriber_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscriber Count"
+          },
+          "workspace_videos": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Workspace Videos",
+            "default": 0
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "joined_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Joined At"
+          },
+          "metadata_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata Source"
           },
           "schedules": {
             "items": {
@@ -6533,6 +6044,67 @@
           "total"
         ],
         "title": "MonitorChannelPage"
+      },
+      "MonitorCommentQueue": {
+        "properties": {
+          "pending": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Pending"
+          },
+          "provider_state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "disabled",
+              "paused"
+            ],
+            "title": "Provider State"
+          },
+          "last_processed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Processed At"
+          },
+          "last_error_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pending",
+          "provider_state",
+          "last_processed_at",
+          "last_error_at",
+          "last_error"
+        ],
+        "title": "MonitorCommentQueue"
       },
       "MonitorIntervalBody": {
         "properties": {
@@ -6610,23 +6182,17 @@
         ],
         "title": "MonitorSubscribers"
       },
-      "Occurrence": {
+      "MonitorVideo": {
         "properties": {
-          "segment_id": {
+          "id": {
             "type": "string",
-            "title": "Segment Id"
+            "title": "Id"
           },
-          "start": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Start"
+          "title": {
+            "type": "string",
+            "title": "Title"
           },
-          "end": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "End"
-          },
-          "frame": {
+          "published_at": {
             "anyOf": [
               {
                 "type": "string"
@@ -6635,17 +6201,65 @@
                 "type": "null"
               }
             ],
-            "title": "Frame"
+            "title": "Published At"
+          },
+          "statistics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MonitorSubscribers"
+            },
+            "type": "object",
+            "title": "Statistics"
+          },
+          "alert_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "confirmed",
+                  "false_positive",
+                  "needs_evidence"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alert Status"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "segment_id",
-          "start",
-          "end"
+          "id",
+          "title",
+          "published_at",
+          "statistics"
         ],
-        "title": "Occurrence"
+        "title": "MonitorVideo"
+      },
+      "MonitorVideoPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MonitorVideo"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "MonitorVideoPage"
       },
       "OcrEvidence": {
         "properties": {
@@ -6767,18 +6381,9 @@
             "type": "boolean",
             "title": "Enabled"
           },
-          "model": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Model"
-          },
           "endpoint": {
             "type": "string",
             "title": "Endpoint"
-          },
-          "images": {
-            "type": "boolean",
-            "title": "Images"
           }
         },
         "additionalProperties": false,
@@ -6786,66 +6391,9 @@
         "required": [
           "provider",
           "enabled",
-          "model",
-          "endpoint",
-          "images"
+          "endpoint"
         ],
         "title": "ProviderSettings"
-      },
-      "QueueItem": {
-        "properties": {
-          "finding": {
-            "$ref": "#/components/schemas/Finding"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "unreviewed",
-              "confirmed",
-              "rejected",
-              "needs_info"
-            ],
-            "title": "Status"
-          },
-          "video": {
-            "$ref": "#/components/schemas/VideoRef"
-          },
-          "decisions": {
-            "items": {
-              "$ref": "#/components/schemas/ReviewDecision"
-            },
-            "type": "array",
-            "title": "Decisions"
-          }
-        },
-        "type": "object",
-        "required": [
-          "finding",
-          "status",
-          "video",
-          "decisions"
-        ],
-        "title": "QueueItem"
-      },
-      "ReanalyzeBody": {
-        "properties": {
-          "video_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Video Ids"
-          }
-        },
-        "type": "object",
-        "title": "ReanalyzeBody"
       },
       "RefCounts": {
         "properties": {
@@ -6908,52 +6456,6 @@
         ],
         "title": "RefImage"
       },
-      "ReviewDecision": {
-        "properties": {
-          "finding_id": {
-            "type": "string",
-            "pattern": "^f_[0-9A-HJKMNP-TV-Z]{26}$",
-            "title": "Finding Id"
-          },
-          "run_id": {
-            "type": "string",
-            "title": "Run Id"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "confirmed",
-              "rejected",
-              "needs_info"
-            ],
-            "title": "Status"
-          },
-          "by": {
-            "type": "string",
-            "pattern": "^(user|system):\\S+$",
-            "title": "By"
-          },
-          "at": {
-            "type": "string",
-            "title": "At"
-          },
-          "note": {
-            "type": "string",
-            "title": "Note",
-            "default": ""
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "finding_id",
-          "run_id",
-          "status",
-          "by",
-          "at"
-        ],
-        "title": "ReviewDecision"
-      },
       "RunAnalysisView": {
         "properties": {
           "run_id": {
@@ -6970,6 +6472,13 @@
           "question_version": {
             "type": "string",
             "title": "Question Version"
+          },
+          "finding_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Finding Keys"
           }
         },
         "additionalProperties": false,
@@ -6977,7 +6486,8 @@
         "required": [
           "run_id",
           "findings",
-          "question_version"
+          "question_version",
+          "finding_keys"
         ],
         "title": "RunAnalysisView"
       },
@@ -7172,6 +6682,30 @@
         ],
         "title": "RunFindingChange"
       },
+      "SavedMedia": {
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/RunEvidence"
+          },
+          "speech_to_text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Transcript"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence",
+          "speech_to_text"
+        ],
+        "title": "SavedMedia"
+      },
       "Segment": {
         "properties": {
           "id": {
@@ -7219,36 +6753,6 @@
           "end"
         ],
         "title": "Segment"
-      },
-      "Severity": {
-        "type": "string",
-        "enum": [
-          "low",
-          "medium",
-          "high"
-        ],
-        "title": "Severity"
-      },
-      "SeverityCounts": {
-        "properties": {
-          "high": {
-            "type": "integer",
-            "title": "High",
-            "default": 0
-          },
-          "medium": {
-            "type": "integer",
-            "title": "Medium",
-            "default": 0
-          },
-          "low": {
-            "type": "integer",
-            "title": "Low",
-            "default": 0
-          }
-        },
-        "type": "object",
-        "title": "SeverityCounts"
       },
       "SourceCall": {
         "properties": {
@@ -7323,6 +6827,17 @@
               }
             ],
             "title": "Version"
+          },
+          "comments_complete": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments Complete"
           }
         },
         "additionalProperties": false,
@@ -7417,16 +6932,6 @@
               }
             ],
             "title": "Last Error At"
-          },
-          "usage": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SourceUsage"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "type": "object",
@@ -7441,23 +6946,9 @@
           "paused_until",
           "consecutive_failures",
           "last_error",
-          "last_error_at",
-          "usage"
+          "last_error_at"
         ],
         "title": "SourceInfo"
-      },
-      "SourceKind": {
-        "type": "string",
-        "enum": [
-          "speech",
-          "ocr",
-          "visual",
-          "title",
-          "description",
-          "thumbnail",
-          "comment"
-        ],
-        "title": "SourceKind"
       },
       "SourcePatch": {
         "properties": {
@@ -7501,45 +6992,6 @@
           "no_source"
         ],
         "title": "SourceStatus"
-      },
-      "SourceUsage": {
-        "properties": {
-          "used": {
-            "type": "integer",
-            "title": "Used"
-          },
-          "limit": {
-            "type": "integer",
-            "title": "Limit"
-          },
-          "period": {
-            "type": "string",
-            "enum": [
-              "day",
-              "month"
-            ],
-            "title": "Period"
-          },
-          "resets_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resets At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "used",
-          "limit",
-          "period",
-          "resets_at"
-        ],
-        "title": "SourceUsage"
       },
       "SourcesSettings": {
         "properties": {
@@ -7673,32 +7125,6 @@
         ],
         "title": "SpeechEvidence"
       },
-      "StatusCounts": {
-        "properties": {
-          "unreviewed": {
-            "type": "integer",
-            "title": "Unreviewed",
-            "default": 0
-          },
-          "confirmed": {
-            "type": "integer",
-            "title": "Confirmed",
-            "default": 0
-          },
-          "rejected": {
-            "type": "integer",
-            "title": "Rejected",
-            "default": 0
-          },
-          "needs_info": {
-            "type": "integer",
-            "title": "Needs Info",
-            "default": 0
-          }
-        },
-        "type": "object",
-        "title": "StatusCounts"
-      },
       "TestResult": {
         "properties": {
           "ok": {
@@ -7814,52 +7240,6 @@
         ],
         "title": "Timeline"
       },
-      "TopVideo": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "channel": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Channel"
-          },
-          "score": {
-            "type": "integer",
-            "title": "Score"
-          },
-          "findings": {
-            "$ref": "#/components/schemas/SeverityCounts"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "title",
-          "channel",
-          "score",
-          "findings"
-        ],
-        "title": "TopVideo"
-      },
       "Transcript": {
         "properties": {
           "kind": {
@@ -7923,23 +7303,45 @@
         ],
         "title": "TranscriptSegment"
       },
-      "Usage": {
+      "Trigger": {
         "properties": {
-          "used": {
-            "type": "integer",
-            "title": "Used"
+          "type": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "watchlist"
+            ],
+            "title": "Type"
           },
-          "limit": {
-            "type": "integer",
-            "title": "Limit"
+          "watch_item": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watch Item"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "used",
-          "limit"
+          "type"
         ],
-        "title": "Usage"
+        "title": "Trigger"
       },
       "ValidationError": {
         "properties": {
@@ -8006,20 +7408,6 @@
           "files"
         ],
         "title": "VerifyResult"
-      },
-      "Via": {
-        "type": "string",
-        "enum": [
-          "speech",
-          "ocr",
-          "title",
-          "description",
-          "comment",
-          "thumbnail",
-          "face",
-          "ref_image"
-        ],
-        "title": "Via"
       },
       "Video": {
         "properties": {
@@ -8130,6 +7518,18 @@
             ],
             "title": "Dislike Count"
           },
+          "share_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Count"
+          },
           "availability": {
             "anyOf": [
               {
@@ -8155,34 +7555,6 @@
           "title"
         ],
         "title": "Video"
-      },
-      "VideoDecisionBody": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "confirmed",
-              "rejected",
-              "needs_info"
-            ],
-            "title": "Status"
-          },
-          "note": {
-            "type": "string",
-            "title": "Note",
-            "default": ""
-          },
-          "run_id": {
-            "type": "string",
-            "title": "Run Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "run_id"
-        ],
-        "title": "VideoDecisionBody"
       },
       "VideoDetail": {
         "properties": {
@@ -8214,703 +7586,6 @@
           "captures"
         ],
         "title": "VideoDetail"
-      },
-      "VideoQueueItem": {
-        "properties": {
-          "video": {
-            "$ref": "#/components/schemas/VideoRef"
-          },
-          "capture": {
-            "type": "string",
-            "pattern": "^\\d{8}T\\d{6}$",
-            "title": "Capture"
-          },
-          "run_id": {
-            "type": "string",
-            "title": "Run Id"
-          },
-          "verdict": {
-            "$ref": "#/components/schemas/VideoVerdict"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "unreviewed",
-              "confirmed",
-              "rejected",
-              "needs_info"
-            ],
-            "title": "Status"
-          },
-          "finding_count": {
-            "type": "integer",
-            "title": "Finding Count"
-          },
-          "decisions": {
-            "items": {
-              "$ref": "#/components/schemas/VideoReviewDecision"
-            },
-            "type": "array",
-            "title": "Decisions"
-          }
-        },
-        "type": "object",
-        "required": [
-          "video",
-          "capture",
-          "run_id",
-          "verdict",
-          "status",
-          "finding_count",
-          "decisions"
-        ],
-        "title": "VideoQueueItem"
-      },
-      "VideoRef": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "channel": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Channel"
-          },
-          "view_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "View Count"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id"
-        ],
-        "title": "VideoRef"
-      },
-      "VideoReviewDecision": {
-        "properties": {
-          "video_id": {
-            "type": "string",
-            "title": "Video Id"
-          },
-          "run_id": {
-            "type": "string",
-            "title": "Run Id"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "confirmed",
-              "rejected",
-              "needs_info"
-            ],
-            "title": "Status"
-          },
-          "by": {
-            "type": "string",
-            "pattern": "^(user|system):\\S+$",
-            "title": "By"
-          },
-          "at": {
-            "type": "string",
-            "title": "At"
-          },
-          "note": {
-            "type": "string",
-            "title": "Note",
-            "default": ""
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "video_id",
-          "run_id",
-          "status",
-          "by",
-          "at"
-        ],
-        "title": "VideoReviewDecision"
-      },
-      "VideoSummary": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "channel": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Channel"
-          },
-          "published_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Published At"
-          },
-          "view_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "View Count"
-          },
-          "findings": {
-            "$ref": "#/components/schemas/SeverityCounts"
-          },
-          "latest_capture": {
-            "type": "string",
-            "title": "Latest Capture"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "title",
-          "channel",
-          "published_at",
-          "view_count",
-          "findings",
-          "latest_capture"
-        ],
-        "title": "VideoSummary"
-      },
-      "VideoVerdict": {
-        "properties": {
-          "violation": {
-            "type": "string",
-            "enum": [
-              "yes",
-              "no",
-              "uncertain"
-            ],
-            "title": "Violation"
-          },
-          "categories": {
-            "items": {
-              "$ref": "#/components/schemas/Category"
-            },
-            "type": "array",
-            "title": "Categories",
-            "default": []
-          },
-          "severity": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Severity"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "confidence": {
-            "$ref": "#/components/schemas/Confidence"
-          },
-          "summary": {
-            "type": "string",
-            "title": "Summary",
-            "default": ""
-          },
-          "finding_ids": {
-            "items": {
-              "type": "string",
-              "pattern": "^f_[0-9A-HJKMNP-TV-Z]{26}$"
-            },
-            "type": "array",
-            "title": "Finding Ids",
-            "default": []
-          },
-          "run_id": {
-            "type": "string",
-            "title": "Run Id"
-          },
-          "video_id": {
-            "type": "string",
-            "title": "Video Id"
-          },
-          "capture": {
-            "type": "string",
-            "pattern": "^\\d{8}T\\d{6}$",
-            "title": "Capture"
-          },
-          "at": {
-            "type": "string",
-            "title": "At"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "violation",
-          "confidence",
-          "run_id",
-          "video_id",
-          "capture",
-          "at"
-        ],
-        "title": "VideoVerdict"
-      },
-      "VideoVerdictDetail": {
-        "properties": {
-          "verdict": {
-            "$ref": "#/components/schemas/VideoVerdict"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "unreviewed",
-              "confirmed",
-              "rejected",
-              "needs_info"
-            ],
-            "title": "Status"
-          },
-          "decisions": {
-            "items": {
-              "$ref": "#/components/schemas/VideoReviewDecision"
-            },
-            "type": "array",
-            "title": "Decisions"
-          },
-          "findings": {
-            "items": {
-              "$ref": "#/components/schemas/Finding"
-            },
-            "type": "array",
-            "title": "Findings"
-          }
-        },
-        "type": "object",
-        "required": [
-          "verdict",
-          "status",
-          "decisions",
-          "findings"
-        ],
-        "title": "VideoVerdictDetail"
-      },
-      "WatchCreate": {
-        "properties": {
-          "url": {
-            "type": "string",
-            "title": "Url"
-          },
-          "level": {
-            "$ref": "#/components/schemas/CollectLevel",
-            "default": "full"
-          }
-        },
-        "type": "object",
-        "required": [
-          "url"
-        ],
-        "title": "WatchCreate"
-      },
-      "WatchItem": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "channel_id": {
-            "type": "string",
-            "title": "Channel Id"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "handle": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Handle"
-          },
-          "enabled": {
-            "type": "boolean",
-            "title": "Enabled"
-          },
-          "level": {
-            "$ref": "#/components/schemas/CollectLevel"
-          },
-          "initialized": {
-            "type": "boolean",
-            "title": "Initialized"
-          },
-          "last_checked_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Checked At"
-          },
-          "last_error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Error"
-          },
-          "latest_video": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LatestVideo"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "collected_count": {
-            "type": "integer",
-            "title": "Collected Count"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "channel_id",
-          "title",
-          "handle",
-          "enabled",
-          "level",
-          "initialized",
-          "last_checked_at",
-          "last_error",
-          "latest_video",
-          "collected_count"
-        ],
-        "title": "WatchItem"
-      },
-      "WatchUpdate": {
-        "properties": {
-          "enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Enabled"
-          },
-          "level": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CollectLevel"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "WatchUpdate"
-      },
-      "WatchlistSettingsUpdate": {
-        "properties": {
-          "check_interval_min": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Check Interval Min"
-          },
-          "initial_videos": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Initial Videos"
-          },
-          "threads_per_channel": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Threads Per Channel"
-          }
-        },
-        "type": "object",
-        "title": "WatchlistSettingsUpdate"
-      },
-      "WatchlistSettingsView": {
-        "properties": {
-          "check_interval_min": {
-            "type": "integer",
-            "title": "Check Interval Min"
-          },
-          "initial_videos": {
-            "type": "integer",
-            "title": "Initial Videos"
-          },
-          "threads_per_channel": {
-            "type": "integer",
-            "title": "Threads Per Channel"
-          },
-          "worker_threads": {
-            "type": "integer",
-            "title": "Worker Threads"
-          }
-        },
-        "type": "object",
-        "required": [
-          "check_interval_min",
-          "initial_videos",
-          "threads_per_channel",
-          "worker_threads"
-        ],
-        "title": "WatchlistSettingsView"
-      },
-      "h4wk__analysis__models__Trigger": {
-        "properties": {
-          "via": {
-            "$ref": "#/components/schemas/Via"
-          },
-          "segment_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Segment Id"
-          },
-          "comment_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Comment Id"
-          },
-          "frame": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Frame"
-          },
-          "bbox": {
-            "anyOf": [
-              {
-                "prefixItems": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "number"
-                  }
-                ],
-                "type": "array",
-                "maxItems": 4,
-                "minItems": 4
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bbox"
-          },
-          "score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Score"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "via"
-        ],
-        "title": "Trigger"
-      },
-      "h4wk__api__alerts__DecisionBody": {
-        "properties": {
-          "expected_version": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Expected Version"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "confirmed",
-              "false_positive",
-              "needs_evidence"
-            ],
-            "title": "Status"
-          },
-          "note": {
-            "type": "string",
-            "title": "Note",
-            "default": ""
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "expected_version",
-          "status"
-        ],
-        "title": "DecisionBody"
-      },
-      "h4wk__api__review__DecisionBody": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "confirmed",
-              "rejected",
-              "needs_info"
-            ],
-            "title": "Status"
-          },
-          "note": {
-            "type": "string",
-            "title": "Note",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "required": [
-          "status"
-        ],
-        "title": "DecisionBody"
-      },
-      "h4wk__evidence__models__Trigger": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "manual",
-              "watchlist"
-            ],
-            "title": "Type"
-          },
-          "watch_item": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Watch Item"
-          },
-          "event": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "type"
-        ],
-        "title": "Trigger"
       }
     }
   }

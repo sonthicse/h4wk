@@ -22,9 +22,10 @@ export default function NewEntityDialog({
   const [aliases, setAliases] = useState<string[]>([])
   const [abbreviations, setAbbreviations] = useState<string[]>([])
   const [description, setDescription] = useState('')
+  const [kind, setKind] = useState<NonNullable<Entity['kind']>>('person')
 
   const create = useMutation({
-    mutationFn: () => createEntity(name.trim(), aliases, abbreviations, description.trim()),
+    mutationFn: () => createEntity(name.trim(), aliases, abbreviations, description.trim(), kind),
     onSuccess: async (entity) => {
       await queryClient.invalidateQueries({ queryKey: ['entities'] })
       setName('')
@@ -51,6 +52,10 @@ export default function NewEntityDialog({
             <DialogDescription>A person or organisation to protect. Videos are analyzed for mentions of it.</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
+            <Label htmlFor="new-entity-kind">Entity type</Label>
+            <select id="new-entity-kind" className="w-full rounded-md border bg-background p-2" value={kind} onChange={(e) => setKind(e.target.value === 'organization' ? 'organization' : 'person')}>
+              <option value="person">Person</option><option value="organization">Organization</option>
+            </select>
             <Label htmlFor="new-entity-name">Name</Label>
             <Input id="new-entity-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nguyễn Văn A" />
           </div>

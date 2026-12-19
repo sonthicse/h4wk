@@ -151,10 +151,14 @@ def finish(store, run_id, status="draft"):
 def test_competing_runs_rollback_and_discard(catalog):
     store, _, _ = catalog
     store.register_capture(store.root / "videos/v1/captures/20250101T000000")
-    start(store, "r_one")
     start(store, "r_two")
+    start(store, "r_one")
     finish(store, "r_one")
     finish(store, "r_two")
+    with pytest.raises(Changed):
+        store.apply_run(
+            "r_two", 0, lambda *args, **kwargs: pytest.fail("Run cũ không được áp dụng")
+        )
     with store.engine.begin() as conn:
         conn.execute(text("CREATE TABLE marker (value TEXT)"))
 

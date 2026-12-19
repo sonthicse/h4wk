@@ -180,7 +180,7 @@ def test_invalid_answer_through_real_ask(monkeypatch):
             data,
             timeline,
             [],
-            [Provider(provider="jev", model="test", secret="fake", images=True)],
+            [Provider(provider="jev", model="test", secret="fake")],
             {"f1": b"jpeg"},
         )
 

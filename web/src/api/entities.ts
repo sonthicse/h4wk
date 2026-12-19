@@ -14,8 +14,9 @@ export function createEntity(
   aliases: string[] = [],
   abbreviations: string[] = [],
   description = '',
+  kind: Entity['kind'] = null,
 ): Promise<Entity> {
-  return api('/api/entities', { method: 'POST', body: { name, aliases, abbreviations, description } })
+  return api('/api/entities', { method: 'POST', body: { name, aliases, abbreviations, description, kind } })
 }
 
 export function updateEntity(id: string, patch: EntityPatch): Promise<Entity> {

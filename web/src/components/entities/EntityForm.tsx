@@ -7,7 +7,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { updateEntity, type Entity } from '@/api/entities'
 import TermListInput from '@/components/entities/TermListInput'
 
-type Form = { name: string; aliases: string[]; abbreviations: string[]; description: string }
+type Form = { name: string; aliases: string[]; abbreviations: string[]; description: string; kind: Entity['kind'] }
 
 export default function EntityForm({ entity }: { entity: Entity }) {
   const queryClient = useQueryClient()
@@ -16,6 +16,7 @@ export default function EntityForm({ entity }: { entity: Entity }) {
     aliases: entity.aliases,
     abbreviations: entity.abbreviations,
     description: entity.description ?? '',
+    kind: entity.kind ?? null,
   }
   const [form, setForm] = useState<Form>(initial)
 
@@ -35,6 +36,12 @@ export default function EntityForm({ entity }: { entity: Entity }) {
         if (dirty && form.name.trim()) save.mutate()
       }}
     >
+      <div className="space-y-1.5">
+        <Label htmlFor="entity-kind">Entity type</Label>
+        <select id="entity-kind" className="w-full rounded-md border bg-background p-2" value={form.kind ?? ''} onChange={(e) => set('kind')(e.target.value === 'organization' ? 'organization' : e.target.value === 'person' ? 'person' : null)}>
+          <option value="">Unspecified</option><option value="person">Person</option><option value="organization">Organization</option>
+        </select>
+      </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor="entity-name">Name</Label>

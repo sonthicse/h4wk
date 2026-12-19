@@ -26,7 +26,7 @@ def test_invalid_choice_triggers_fallback(choice):
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
     result = ask(
         [
-            Provider("onejev", "local", "http://localhost:9000"),
+            Provider("onejev", "local", "http://localhost:9000/v1/systemone"),
             Provider("jev", "cloud", secret="fake"),
         ],
         {},
@@ -52,7 +52,7 @@ def test_valid_negative_choice_stops_fallback():
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
     result = ask(
         [
-            Provider("onejev", "local", "http://localhost:9000"),
+            Provider("onejev", "local", "http://localhost:9000/v1/systemone"),
             Provider("jev", "cloud", secret="fake"),
         ],
         {},
@@ -74,7 +74,7 @@ def test_huge_integer_answer_triggers_fallback():
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
     result = ask(
         [
-            Provider("onejev", "local", "http://localhost:9000"),
+            Provider("onejev", "local", "http://localhost:9000/v1/systemone"),
             Provider("jev", "cloud", secret="fake"),
         ],
         {},
@@ -95,7 +95,7 @@ def test_negative_is_valid_and_stops_fallback():
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
     result = ask(
         [
-            Provider("onejev", "local", "http://localhost:9000"),
+            Provider("onejev", "local", "http://localhost:9000/v1/systemone"),
             Provider("jev", "cloud", secret="fake"),
         ],
         {"text": "hello"},
@@ -119,8 +119,8 @@ def test_image_fallback_uses_correct_payload_and_secret():
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
     result = ask(
         [
-            Provider("onejev", "local", "http://localhost:9000", images=True),
-            Provider("jev", "cloud", images=True, secret="fake"),
+            Provider("onejev", "local", "http://localhost:9000/v1/systemone"),
+            Provider("jev", "cloud", secret="fake"),
         ],
         {},
         QUESTIONS,
@@ -143,7 +143,12 @@ def test_invalid_reply_and_error_do_not_become_negative():
         )
     )
     with pytest.raises(ProviderFailure) as error:
-        ask([Provider("onejev", "x", "http://localhost:9000")], {}, QUESTIONS, client=client)
+        ask(
+            [Provider("onejev", "x", "http://localhost:9000/v1/systemone")],
+            {},
+            QUESTIONS,
+            client=client,
+        )
     assert len(error.value.attempts) == 1
 
 
@@ -206,12 +211,11 @@ def test_usage_only_keeps_nonnegative_integer_token_fields(monkeypatch, usage, e
         assert "usage" not in result.attempts[0]["calls"][0]
 
 
-def test_skips_disabled_paused_and_text_only_for_image():
+def test_skips_disabled_and_paused_for_image():
     client = httpx2.Client(transport=httpx2.MockTransport(lambda request: pytest.fail("called")))
     providers = [
-        Provider("jev", "a", enabled=False, images=True),
-        Provider("jev", "b", paused=True, images=True),
-        Provider("jev", "c", images=False),
+        Provider("jev", "a", enabled=False),
+        Provider("jev", "b", paused=True),
     ]
     with pytest.raises(ProviderFailure) as error:
         ask(providers, {}, QUESTIONS, images=[b"image"], client=client)
@@ -221,7 +225,7 @@ def test_skips_disabled_paused_and_text_only_for_image():
 def test_two_failures_and_endpoint_rejected():
     client = httpx2.Client(transport=httpx2.MockTransport(lambda request: httpx2.Response(401)))
     providers = [
-        Provider("onejev", "local", "http://localhost:8000"),
+        Provider("onejev", "local", "http://localhost:8000?invalid=1"),
         Provider("jev", "cloud", secret="fake"),
     ]
     with pytest.raises(ProviderFailure) as error:
@@ -231,15 +235,31 @@ def test_two_failures_and_endpoint_rejected():
     assert error.value.attempts[0]["requests"] == 0
 
 
+@pytest.mark.parametrize(
+    "endpoint", ["http://localhost:8000", "http://localhost:8000/v1/systemone/"]
+)
+def test_onejev_requires_exact_url(endpoint):
+    from h4wk.analysis.providers import _local_url
+
+    with pytest.raises(ValueError, match="/v1/systemone"):
+        _local_url(endpoint)
+
+
 def test_local_never_receives_client_authentication():
     def handler(request):
         assert "authorization" not in request.headers
+        assert str(request.url) == "http://localhost:8000/v1/systemone"
         return httpx2.Response(200, json={"model": "local", "answers": {"safe": {"noul": 0}}})
 
     client = httpx2.Client(
         transport=httpx2.MockTransport(handler), headers={"Authorization": "Bearer wrong"}
     )
-    ask([Provider("onejev", "local", "http://localhost:9000")], {}, QUESTIONS, client=client)
+    ask(
+        [Provider("onejev", "local", "http://localhost:8000/v1/systemone")],
+        {},
+        QUESTIONS,
+        client=client,
+    )
 
 
 @pytest.mark.parametrize("retry_after", ["60", "Thu, 01 Jan 2026 00:01:00 GMT"])
@@ -262,7 +282,7 @@ def test_long_retry_after_falls_back_without_early_retry(monkeypatch, retry_afte
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
     result = ask(
         [
-            Provider("onejev", "local", "http://localhost:9000"),
+            Provider("onejev", "local", "http://localhost:9000/v1/systemone"),
             Provider("jev", "cloud", secret="fake"),
         ],
         {},
@@ -286,7 +306,7 @@ def test_no_echo_model_is_success_and_state_is_object():
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
     result = ask(
         [
-            Provider("onejev", "local", "http://localhost:9000", images=True),
+            Provider("onejev", "local", "http://localhost:9000/v1/systemone"),
             Provider("jev", "cloud", secret="fake"),
         ],
         {"task": "check"},

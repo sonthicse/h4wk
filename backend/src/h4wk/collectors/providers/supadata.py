@@ -37,7 +37,8 @@ ME_TTL = 300.0
 
 
 def _ts(v: str | None) -> datetime | None:
-    return datetime.fromisoformat(v) if v else None
+    parsed = datetime.fromisoformat(v) if v else None
+    return parsed if parsed is not None and parsed.utcoffset() is not None else None
 
 
 def video_from_supadata(d: dict[str, Any]) -> Video:

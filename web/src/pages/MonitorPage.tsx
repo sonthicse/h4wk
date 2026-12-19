@@ -1,8 +1,13 @@
-import { useId, useState } from 'react'
+import VideoMetrics from '@/components/video/VideoMetrics'
+import { formatPublicationTime } from '@/lib/format'
+import { useId, useRef, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router'
-import { addMonitorChannel, catalogQueryKey, changeMonitorChannel, changeMonitorInterval, channelDetailQueryKey, channelQueryKey, getMonitorChannel, listCatalogVideos, listMonitorChannels, type MonitorSchedule, type MonitorScope } from '@/api/monitor'
+import { addMonitorChannel, catalogQueryKey, changeMonitorChannel, changeMonitorInterval, channelDetailQueryKey, channelQueryKey, getMonitorChannel, getMonitorCommentQueue, listMonitorVideos, listMonitorChannels, type MonitorSchedule, type MonitorScope } from '@/api/monitor'
 import CollectForm from '@/components/CollectForm'
+import { ArrowRight, Clapperboard, Radio } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -71,7 +76,7 @@ function AddChannelForm({ onAdded }: { onAdded: (id: string) => void }) {
     event.preventDefault()
     if (valid && !add.isPending) add.mutate()
   }}>
-    <h2 className="text-lg font-semibold">Add channel</h2>
+
     <div className="flex flex-wrap items-end gap-2">
       <div className="min-w-0 flex-1 space-y-1">
         <Label htmlFor="monitor-channel-input">YouTube channel ID or /channel/ URL</Label>
@@ -108,6 +113,38 @@ function ChannelAction({ id, active }: { id: string; active: boolean }) {
   </div>
 }
 
+function CommentQueue() {
+  const queue = useQuery({ queryKey: ['monitor-comment-queue'], queryFn: getMonitorCommentQueue, refetchInterval: 15000 })
+  const value = queue.data
+  return <section aria-label="Comment analysis" className="space-y-2 rounded-md border p-4 text-sm">
+    <h2 className="text-lg font-semibold">Comment analysis</h2>
+    {queue.isPending && <p role="status">Loading comment queue…</p>}
+    {queue.isError && <p role="alert">Could not refresh the comment queue.</p>}
+    {value && <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+      <dt>Pending</dt><dd>{value.pending === 0 ? '0 · Queue empty' : value.pending.toLocaleString()}</dd>
+      <dt>AI providers</dt><dd>{value.provider_state === 'disabled' ? 'No AI provider enabled' : value.provider_state === 'paused' ? 'Enabled providers temporarily paused' : 'Ready'}</dd>
+      <dt>Last processed</dt><dd>{value.last_processed_at ? dateTime(value.last_processed_at) : '—'}</dd>
+      <dt>Last error</dt><dd>{value.last_error_at ? `${dateTime(value.last_error_at)} · ${value.last_error}` : '—'}</dd>
+    </dl>}
+  </section>
+}
+
+function MonitorImage({ src, channel = false }: { src?: string; channel?: boolean }) {
+  const [failed, setFailed] = useState(false)
+  const Icon = channel ? Radio : Clapperboard
+  return <span className={`grid shrink-0 place-items-center overflow-hidden bg-muted ${channel ? 'size-12 rounded-full' : 'aspect-video w-20 rounded-md sm:w-28'}`}>
+    {src && !failed ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-full object-cover" onError={() => setFailed(true)} /> : <Icon aria-hidden="true" className="size-4 text-muted-foreground" />}
+  </span>
+}
+
+function channelAvatar(url?: string | null) {
+  if (!url) return undefined
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.port && /^(?:yt3\.googleusercontent\.com|yt3\.ggpht\.com|yt3\.ytimg\.com)$/.test(parsed.hostname) ? parsed.href : undefined
+  } catch { return undefined }
+}
+
 export default function MonitorPage() {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
@@ -115,62 +152,106 @@ export default function MonitorPage() {
   const rawOffset = Number(params.get('offset'))
   const offset = Number.isSafeInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0
   const selected = params.get('selected') ?? ''
-  const list = useQuery({ queryKey: channelQueryKey(scope, offset), queryFn: () => listMonitorChannels(scope, offset), placeholderData: keepPreviousData })
+  const channelSearch = params.get('q') ?? ''
+  const videoSearch = params.get('videoQ') ?? ''
+  const addChannel = useRef<HTMLDetailsElement>(null)
+  const list = useQuery({ queryKey: channelQueryKey(scope, offset, channelSearch), queryFn: () => listMonitorChannels(scope, offset, channelSearch), placeholderData: keepPreviousData, refetchInterval: 15000 })
   const detail = useQuery({ queryKey: channelDetailQueryKey(selected), queryFn: () => getMonitorChannel(selected), enabled: !!selected, refetchInterval: 15000 })
   const rawVideosOffset = Number(params.get('videoOffset'))
   const videosOffset = Number.isSafeInteger(rawVideosOffset) && rawVideosOffset >= 0 ? rawVideosOffset : 0
-  const videos = useQuery({ queryKey: catalogQueryKey(selected || null, videosOffset), queryFn: () => listCatalogVideos(selected || null, videosOffset), placeholderData: keepPreviousData })
+  const videos = useQuery({ queryKey: catalogQueryKey(selected || null, videosOffset, videoSearch), queryFn: () => listMonitorVideos(selected || null, videosOffset, videoSearch), placeholderData: keepPreviousData, refetchInterval: 15000 })
 
-  function update(key: string, value: string, reset = false) {
-    const next = new URLSearchParams(params)
-    if (value) next.set(key, value); else next.delete(key)
-    if (reset) { next.delete('offset'); next.delete('selected'); next.delete('videoOffset') }
-    setParams(next)
+  function update(key: string, value: string, reset: string[] = []) {
+    setParams(previous => {
+      const next = new URLSearchParams(previous)
+      if (value) next.set(key, value); else next.delete(key)
+      reset.forEach(field => next.delete(field))
+      return next
+    }, { replace: key === 'q' || key === 'videoQ' })
   }
+  const channel = detail.data
+  const number = (value?: number | null) => value?.toLocaleString() ?? '—'
+  const videoStatus = { pending: 'Pending', confirmed: 'Confirmed', false_positive: 'False positive', needs_evidence: 'Needs evidence' }
 
-  return <div className="space-y-4">
-    <h1 className="text-2xl font-semibold">Monitor</h1>
-    <CollectForm />
-    <AddChannelForm onAdded={(id) => {
-      setParams((previous) => {
-        const next = new URLSearchParams(previous)
-        next.delete('scope')
-        next.delete('offset')
-        next.delete('videoOffset')
-        next.set('selected', id)
-        return next
-      })
-    }} />
-    <div className="flex flex-wrap gap-2" aria-label="Channel scope">{scopes.map((item) => <Button key={item.value} size="sm" variant={scope === item.value ? 'default' : 'outline'} aria-pressed={scope === item.value} onClick={() => update('scope', item.value, true)}>{item.label}</Button>)}</div>
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(18rem,0.9fr)_minmax(0,1.4fr)]">
-      <section aria-label="Channels" className="min-w-0 space-y-3">
-        {list.isPending && <p className="text-sm">Loading channels…</p>}
-        {list.error && <p role="alert" className="text-sm text-destructive">Could not load channels: {list.error.message}</p>}
-        {list.data && <><p className="text-sm text-muted-foreground">{list.data.total} channels {list.isFetching && '· Refreshing…'}</p>
-          {list.data.items.length === 0 && <p className="text-sm text-muted-foreground">No channels in this view.</p>}
-          <div className="space-y-2">{list.data.items.map((channel) => <button key={channel.id} type="button" aria-pressed={selected === channel.id} className={`w-full rounded-md border p-3 text-left text-sm hover:bg-accent ${selected === channel.id ? 'border-primary bg-accent' : ''}`} onClick={() => { const next = new URLSearchParams(params); next.set('selected', channel.id); next.delete('videoOffset'); setParams(next) }}><span className="block break-all font-medium">{channel.id}</span><span className="text-muted-foreground">{channel.active ? 'Monitored' : 'Archived'}</span></button>)}</div>
-          <div className="flex gap-2"><Button variant="outline" size="sm" disabled={offset === 0 || list.isPlaceholderData} onClick={() => update('offset', String(Math.max(0, offset - 50)))}>Previous</Button><Button variant="outline" size="sm" disabled={offset + 50 >= list.data.total || list.isPlaceholderData} onClick={() => update('offset', String(offset + 50))}>Next</Button></div></>}
-      </section>
-      <div className="min-w-0 space-y-4">
-        <section aria-label="Channel details" className="min-w-0 rounded-md border p-4">
-          {!selected && <p className="text-sm text-muted-foreground">Select a channel to view schedules and subscribers. All Videos are shown below.</p>}
-          {selected && detail.isPending && <p className="text-sm">Loading channel…</p>}
-          {selected && detail.error && <p role="alert" className="text-sm text-destructive">Could not load channel: {detail.error.message}</p>}
-          {selected && detail.data && <div className="space-y-3 break-words text-sm"><h2 className="break-all text-xl font-semibold">{detail.data.id}</h2><p>Status: {detail.data.active ? 'Monitored' : 'Archived'}</p>
-            <ChannelAction key={detail.data.id} id={detail.data.id} active={detail.data.active} />
-            <h3 className="font-semibold">Subscribers</h3>{detail.data.subscribers ? <dl className="grid grid-cols-2 gap-2"><dt>Value</dt><dd>{detail.data.subscribers.value.toLocaleString()}</dd><dt>Source</dt><dd>{detail.data.subscribers.source}</dd><dt>Observed</dt><dd>{dateTime(detail.data.subscribers.observed_at)}</dd></dl> : <p>—</p>}
-            <h3 className="font-semibold">Schedules</h3>{detail.data.schedules.length === 0 ? <p className="text-muted-foreground">No schedules available.</p> : <dl className="space-y-2">{detail.data.schedules.map((schedule) => <div key={schedule.kind} className="grid grid-cols-[minmax(7rem,1fr)_minmax(0,2fr)] gap-2 rounded border p-2"><dt className="font-medium">{scheduleLabels[schedule.kind]}</dt><dd>{interval(schedule.interval_seconds)} · {schedule.running ? 'Running' : detail.data?.active ? `Next ${dateTime(schedule.next_at)}` : 'Paused'}</dd><dd className="col-span-2"><ScheduleInterval key={`${detail.data!.id}:${schedule.kind}`} channelId={detail.data!.id} schedule={schedule} /></dd></div>)}</dl>}
-            {detail.data.schedules.length > 0 && <p className="text-muted-foreground">Changing an interval keeps the next scheduled time. The new interval is used after the next sync finishes.</p>}
-          </div>}
-        </section>
-        <section aria-label="Videos" className="min-w-0 rounded-md border p-4">
-          <h2 className="text-xl font-semibold">{selected ? 'Channel Videos' : 'All Videos'}</h2>
-          {videos.isPending && <p className="mt-3 text-sm">Loading videos…</p>}
-          {videos.error && <p role="alert" className="mt-3 text-sm text-destructive">Could not load videos: {videos.error.message}</p>}
-          {videos.data && <><p className="mt-2 text-sm text-muted-foreground">{videos.data.items.length} videos on this page {videos.isFetching && '· Refreshing…'}</p>{videos.data.items.length === 0 && <p className="mt-3 text-sm text-muted-foreground">No videos available.</p>}
-            <ul className="mt-3 divide-y">{videos.data.items.map((video) => <li key={video.id} className="min-w-0 py-3"><Link className="font-medium underline-offset-4 hover:underline" to={`/videos/${encodeURIComponent(video.id)}?return=${encodeURIComponent(`${location.pathname}${location.search}`)}`}><span className="break-all">{video.title || video.id}</span></Link><p className="break-all text-sm text-muted-foreground">{video.published_at ? dateTime(video.published_at) : 'Publication date unavailable'} · ID: {video.id}</p></li>)}</ul>
-            <div className="mt-3 flex gap-2"><Button variant="outline" size="sm" disabled={videosOffset === 0 || videos.isPlaceholderData} onClick={() => update('videoOffset', String(Math.max(0, videosOffset - 50)))}>Previous</Button><Button variant="outline" size="sm" disabled={videos.data.items.length < 50 || videos.isPlaceholderData} onClick={() => update('videoOffset', String(videosOffset + 50))}>Next</Button></div></>}
-        </section>
+  return <div className="space-y-3">
+    <h1 className="sr-only">Monitor</h1>
+    <div className="grid items-start gap-3 lg:grid-cols-[24rem_minmax(0,1fr)] xl:grid-cols-[27rem_minmax(0,1fr)]">
+      <Card className="min-w-0" aria-label="Channels">
+        <CardHeader><CardTitle>Channels</CardTitle><CardDescription>{list.data && !list.isPlaceholderData ? `${list.data.total} ${channelSearch ? 'matching channels' : scope}` : 'Monitor channels'}</CardDescription></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Channel scope">{scopes.map(item => <Button key={item.value} size="sm" variant={scope === item.value ? 'secondary' : 'outline'} aria-pressed={scope === item.value} onClick={() => update('scope', item.value, ['offset', 'selected', 'videoOffset', 'videoQ'])}>{item.label}</Button>)}</div>
+          <Input aria-label="Search channels" type="search" maxLength={200} placeholder="Search channels…" value={channelSearch} onChange={event => update('q', event.target.value, ['offset'])} />
+          <details ref={addChannel}>
+            <summary className="cursor-pointer rounded-md border p-2 text-center text-sm font-medium">Add channel</summary>
+            <AddChannelForm onAdded={id => {
+              if (addChannel.current) addChannel.current.open = false
+              update('selected', id, ['scope', 'offset', 'q', 'videoOffset', 'videoQ'])
+            }} />
+          </details>
+          <Button className="w-full" size="sm" variant={selected ? 'outline' : 'secondary'} aria-pressed={!selected} onClick={() => update('selected', '', ['videoOffset', 'videoQ'])}>All Videos</Button>
+          {(list.isPending || list.isPlaceholderData) && <p role="status" className="text-sm">Loading channels…</p>}
+          {list.error && <p role="alert" className="text-sm text-destructive">Could not load channels: {list.error.message}</p>}
+          {list.data && !list.isPlaceholderData && <>
+            {list.data.items.length === 0 && <p className="text-sm text-muted-foreground">No matching channels.</p>}
+            <div className="max-h-[65vh] space-y-2 overflow-y-auto p-0.5">{list.data.items.map(item => <button key={item.id} type="button" aria-pressed={selected === item.id} className={`w-full space-y-1 rounded-md border p-2 text-left text-sm hover:bg-accent ${selected === item.id ? 'border-primary bg-accent' : ''}`} onClick={() => update('selected', item.id, ['videoOffset', 'videoQ'])}>
+              <span className="flex items-center justify-between gap-3">
+                <span className="min-w-0 space-y-1">
+              <span className="block break-words font-semibold">{item.title || item.id}</span>
+              {item.handle && <span className="block break-words text-xs text-muted-foreground">{item.handle}</span>}
+              <span className="block text-xs text-muted-foreground">{number(item.subscriber_count)} subscribers · {number(item.workspace_videos)} videos</span>
+                </span>
+                <MonitorImage key={item.avatar_url ?? item.id} src={channelAvatar(item.avatar_url)} channel />
+              </span>
+            </button>)}</div>
+            {(offset > 0 || list.data.total > 50) && <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" disabled={offset === 0} onClick={() => update('offset', String(Math.max(0, offset - 50)))}>Previous</Button><Button variant="outline" size="sm" disabled={offset + 50 >= list.data.total} onClick={() => update('offset', String(offset + 50))}>Next</Button></div>}
+          </>}
+        </CardContent>
+      </Card>
+      <div className="min-w-0 space-y-3">
+        {selected && <Card className="min-w-0" aria-label="Channel details">
+          <CardHeader><CardTitle className="break-words">{channel?.title || selected}</CardTitle>
+            {channel?.description && <CardDescription className="break-words">{channel.description}</CardDescription>}
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            {detail.isPending && <p role="status">Loading channel…</p>}
+            {detail.error && <p role="alert" className="text-destructive">Could not load channel: {detail.error.message}</p>}
+            {channel && <>
+              <dl className="flex flex-wrap gap-x-6 gap-y-2 border-y py-3">
+                <div><dt className="text-muted-foreground">Handle</dt><dd>{channel.handle || '—'}</dd></div>
+                <div><dt className="text-muted-foreground">Subscribers</dt><dd title={channel.subscribers ? `${channel.subscribers.source} · ${dateTime(channel.subscribers.observed_at)}` : undefined}>{number(channel.subscriber_count)}</dd></div>
+                <div><dt className="text-muted-foreground">Videos in workspace</dt><dd>{number(channel.workspace_videos)}</dd></div>
+                <div><dt className="text-muted-foreground">Joined</dt><dd>{channel.joined_at ? dateTime(channel.joined_at) : '—'}</dd></div>
+                <div><dt className="text-muted-foreground">Source</dt><dd>{channel.metadata_source || '—'}</dd></div>
+              </dl>
+              <ChannelAction key={channel.id} id={channel.id} active={channel.active} />
+              <details key={channel.id}>
+                <summary className="cursor-pointer font-medium">Sync schedules ({channel.schedules.length})</summary>
+                {channel.schedules.length === 0 ? <p className="text-muted-foreground">No schedules available.</p> : <ul className="mt-2 grid gap-2 xl:grid-cols-3">{channel.schedules.map(schedule => <li key={schedule.kind} className="space-y-2 rounded-md border p-2"><p className="font-medium">{scheduleLabels[schedule.kind]}</p><p className="text-muted-foreground">{interval(schedule.interval_seconds)} · {schedule.running ? 'Running' : channel.active ? `Next ${dateTime(schedule.next_at)}` : 'Paused'}</p><ScheduleInterval channelId={channel.id} schedule={schedule} /></li>)}</ul>}
+              </details>
+            </>}
+          </CardContent>
+        </Card>}
+        <Card className="min-w-0" aria-label="Videos">
+          <CardHeader><CardTitle>{selected ? 'Videos' : 'All Videos'}</CardTitle><CardDescription>{videos.data && !videos.isPlaceholderData ? `${videos.data.total} matching videos` : 'Browse videos in this workspace'}</CardDescription></CardHeader>
+          <CardContent className="space-y-3">
+            <Input aria-label="Search videos" type="search" maxLength={200} placeholder="Search videos…" value={videoSearch} onChange={event => update('videoQ', event.target.value, ['videoOffset'])} />
+            {(videos.isPending || videos.isPlaceholderData) && <p role="status" className="text-sm">Loading videos…</p>}
+            {videos.error && <p role="alert" className="text-sm text-destructive">Could not load videos: {videos.error.message}</p>}
+            {videos.data && !videos.isPlaceholderData && <>
+              {videos.data.items.length === 0 && <p className="text-sm text-muted-foreground">No matching videos.</p>}
+              <ul className="space-y-2">{videos.data.items.map(video => <li key={video.id} className="rounded-md border p-3">
+                <Link className="flex items-center justify-between gap-3 text-sm hover:underline" to={`/videos/${encodeURIComponent(video.id)}?return=${encodeURIComponent(location.pathname + location.search)}`}>
+                  <MonitorImage src={`/api/monitor/videos/${encodeURIComponent(video.id)}/thumbnail`} />
+                  <span className="min-w-0 flex-1"><span className="block break-words font-semibold">{video.title || video.id}</span><span className="mt-1 flex flex-wrap items-center gap-2 text-muted-foreground">{video.published_at ? <time dateTime={video.published_at} title="Publication date from the source · UTC+7">Published {formatPublicationTime(video.published_at)}</time> : 'Publication time unavailable'}<Badge variant="outline">{video.alert_status ? videoStatus[video.alert_status] : 'No alert'}</Badge></span></span><ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+                </Link>
+                <div className="mt-2"><VideoMetrics values={Object.fromEntries(Object.entries(video.statistics).map(([key, metric]) => [key, metric.value]))} /></div>
+              </li>)}</ul>
+              {(videosOffset > 0 || videos.data.total > 50) && <div className="flex gap-2"><Button variant="outline" size="sm" disabled={videosOffset === 0} onClick={() => update('videoOffset', String(Math.max(0, videosOffset - 50)))}>Previous</Button><Button variant="outline" size="sm" disabled={videosOffset + 50 >= videos.data.total} onClick={() => update('videoOffset', String(videosOffset + 50))}>Next</Button></div>}
+            </>}
+          </CardContent>
+        </Card>
+        <CollectForm />
+        <details><summary className="cursor-pointer text-sm">Comment analysis</summary><CommentQueue /></details>
       </div>
     </div>
   </div>

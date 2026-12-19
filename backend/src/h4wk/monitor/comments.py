@@ -1,7 +1,9 @@
 """Lưu bình luận và hàng chờ phân tích theo phiên bản nội dung."""
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
+from time import time
 from uuid import uuid4
 
 from sqlalchemy import Connection, Engine, inspect, text
@@ -30,6 +32,7 @@ class CommentClaim:
     token: str
     parent_id: str | None = None
     parent_text: str | None = None
+    parent_version: int | None = None
 
 
 def observed_comments(engine: Engine, video_id: str) -> dict[str, Comment | None]:
@@ -51,6 +54,44 @@ def observed_comments(engine: Engine, video_id: str) -> dict[str, Comment | None
             else None
             for row in rows
         }
+
+
+def comment_version(
+    engine: Engine,
+    video_id: str,
+    comment_id: str,
+    version: int,
+    *,
+    parent_id: str | None,
+    parent_version: int | None,
+) -> tuple[Comment, Comment | None, bool, bool] | None:
+    with engine.connect() as conn:
+        if not inspect(conn).has_table("monitor_comment_versions"):
+            return None
+        row = conn.execute(
+            text("""SELECT c.observed, c.version, v.content, pv.content AS parent_text
+                FROM monitor_comment_versions v JOIN monitor_comments c USING (video_id, comment_id)
+                LEFT JOIN monitor_comment_versions pv ON pv.video_id=v.video_id
+                    AND pv.comment_id=:parent_id AND pv.version=:parent_version
+                WHERE v.video_id=:video AND v.comment_id=:id AND v.version=:version"""),
+            {
+                "video": video_id,
+                "id": comment_id,
+                "version": version,
+                "parent_id": parent_id,
+                "parent_version": parent_version,
+            },
+        ).first()
+    if row is None:
+        return None
+    return (
+        Comment(id=comment_id, parent_id=parent_id, text=row.content),
+        Comment(id=parent_id, text=row.parent_text)
+        if parent_id is not None and row.parent_text is not None
+        else None,
+        row.version != version,
+        bool(row.observed),
+    )
 
 
 class MonitorComments:
@@ -77,9 +118,23 @@ class MonitorComments:
                     PRIMARY KEY(video_id, comment_id, version))""",
                 """CREATE TABLE IF NOT EXISTS monitor_comment_queue (
                     video_id TEXT NOT NULL, comment_id TEXT NOT NULL, version INTEGER NOT NULL,
-                    claim_token TEXT, PRIMARY KEY(video_id, comment_id))""",
+                    claim_token TEXT, retry_at REAL NOT NULL DEFAULT 0,
+                    PRIMARY KEY(video_id, comment_id))""",
+                """CREATE TABLE IF NOT EXISTS monitor_comment_analysis (
+                    id INTEGER PRIMARY KEY, video_id TEXT NOT NULL, comment_id TEXT NOT NULL,
+                    version INTEGER NOT NULL, finished_at REAL NOT NULL,
+                    elapsed_ms INTEGER NOT NULL, question_version TEXT NOT NULL,
+                    calls TEXT NOT NULL, outcome TEXT NOT NULL, error TEXT)""",
+                "CREATE INDEX IF NOT EXISTS monitor_comment_analysis_error "
+                "ON monitor_comment_analysis(id) WHERE error IS NOT NULL",
             ):
                 conn.execute(text(statement))
+            if "retry_at" not in {
+                row[1] for row in conn.exec_driver_sql("PRAGMA table_info(monitor_comment_queue)")
+            }:
+                conn.exec_driver_sql(
+                    "ALTER TABLE monitor_comment_queue ADD COLUMN retry_at REAL NOT NULL DEFAULT 0"
+                )
 
     def ingest(self, page: CommentPage, observed_at: datetime) -> None:
         timestamp = _timestamp(observed_at)
@@ -164,7 +219,7 @@ class MonitorComments:
                         (video_id, comment_id, version, claim_token)
                         VALUES (:video, :id, :version, NULL)
                         ON CONFLICT(video_id, comment_id) DO UPDATE SET
-                        version=excluded.version, claim_token=NULL"""),
+                        version=excluded.version, claim_token=NULL, retry_at=0"""),
                         params,
                     )
             if page.complete:
@@ -206,15 +261,16 @@ class MonitorComments:
         with self.engine.begin() as conn:
             row = conn.execute(
                 text("""UPDATE monitor_comment_queue SET claim_token=:token
-                WHERE rowid=(SELECT rowid FROM monitor_comment_queue WHERE claim_token IS NULL
+                WHERE rowid=(SELECT rowid FROM monitor_comment_queue
+                             WHERE claim_token IS NULL AND retry_at<=:now
                              ORDER BY video_id, comment_id LIMIT 1) AND claim_token IS NULL
                 RETURNING video_id, comment_id, version"""),
-                {"token": token},
+                {"token": token, "now": time()},
             ).first()
             if row is None:
                 return None
             evidence = conn.execute(
-                text("""SELECT v.content, c.parent_id, pv.content AS parent_text
+                text("""SELECT v.content, c.parent_id, pv.content AS parent_text, pv.version
                 FROM monitor_comment_versions v JOIN monitor_comments c USING (video_id, comment_id)
                 LEFT JOIN monitor_comments p ON p.video_id=c.video_id AND p.comment_id=c.parent_id
                 LEFT JOIN monitor_comment_versions pv
@@ -231,6 +287,7 @@ class MonitorComments:
                 token,
                 evidence.parent_id,
                 evidence.parent_text,
+                evidence.version,
             )
 
     def ack(self, claim: CommentClaim, *, conn: Connection | None = None) -> bool:
@@ -239,16 +296,19 @@ class MonitorComments:
             return self._finish_in(conn, claim, retry=False)
         return self._finish(claim, retry=False)
 
-    def retry(self, claim: CommentClaim) -> bool:
-        return self._finish(claim, retry=True)
+    def retry(self, claim: CommentClaim, *, delay: int = 0) -> bool:
+        with self.engine.begin() as conn:
+            return self._finish_in(conn, claim, retry=True, retry_at=time() + delay)
 
     def _finish(self, claim: CommentClaim, *, retry: bool) -> bool:
         with self.engine.begin() as conn:
             return self._finish_in(conn, claim, retry=retry)
 
-    def _finish_in(self, conn: Connection, claim: CommentClaim, *, retry: bool) -> bool:
+    def _finish_in(
+        self, conn: Connection, claim: CommentClaim, *, retry: bool, retry_at: float = 0
+    ) -> bool:
         action = (
-            "UPDATE monitor_comment_queue SET claim_token=NULL"
+            "UPDATE monitor_comment_queue SET claim_token=NULL, retry_at=:retry_at"
             if retry
             else "DELETE FROM monitor_comment_queue"
         )
@@ -263,9 +323,40 @@ class MonitorComments:
                 "id": claim.comment_id,
                 "version": claim.version,
                 "token": claim.token,
+                "retry_at": retry_at,
             },
         )
         return result.rowcount == 1
+
+    def record_analysis(
+        self,
+        conn: Connection,
+        claim: CommentClaim,
+        *,
+        elapsed_ms: int,
+        question_version: str,
+        calls: list[dict],
+        outcome: str,
+        error: str | None = None,
+    ) -> None:
+        conn.execute(
+            text("""INSERT INTO monitor_comment_analysis
+                (video_id, comment_id, version, finished_at, elapsed_ms, question_version,
+                 calls, outcome, error)
+                VALUES (:video, :id, :version, :finished, :elapsed, :question, :calls,
+                        :outcome, :error)"""),
+            {
+                "video": claim.video_id,
+                "id": claim.comment_id,
+                "version": claim.version,
+                "finished": time(),
+                "elapsed": elapsed_ms,
+                "question": question_version,
+                "calls": json.dumps(calls, ensure_ascii=False),
+                "outcome": outcome,
+                "error": error,
+            },
+        )
 
     def recover(self) -> None:
         """Chỉ gọi sau khi toàn bộ worker cũ đã dừng."""

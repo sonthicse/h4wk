@@ -1,8 +1,9 @@
+import fcntl
 import hashlib
 import os
 import shutil
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from importlib.metadata import version
 from pathlib import Path
 
@@ -68,11 +69,7 @@ class CaptureWriter:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def finalize(self, normalized: Normalized, source_calls: list[SourceCall]) -> Path:
-        target = self.captures_dir / self.collected_at.strftime(CAPTURE_TS_FORMAT)
         try:
-            if target.exists():
-                raise FileExistsError(f"capture already exists: {target}")
-            previous = list_captures(self.captures_dir)
             (self.tmp / "normalized.json").write_text(
                 normalized.model_dump_json(indent=2), encoding="utf-8"
             )
@@ -83,24 +80,34 @@ class CaptureWriter:
                 for p in sorted(self.tmp.rglob("*"))
                 if p.is_file()
             }
-            manifest = Manifest.model_validate(
-                {
-                    "schema": "h4wk.manifest/1",
-                    "source_url": self.source_url,
-                    "collected_at": self.collected_at,
-                    "collector": self.collector,
-                    "trigger": self.trigger,
-                    "level": self.level,
-                    "tool_version": f"h4wk {version('h4wk')}",
-                    "sources": source_calls,
-                    "files": files,
-                    "previous_capture": previous[-1] if previous else None,
-                }
-            )
-            (self.tmp / "manifest.json").write_text(
-                manifest.model_dump_json(indent=2), encoding="utf-8"
-            )
-            os.rename(self.tmp, target)
+            with (self.captures_dir.parent / ".capture.lock").open("a", encoding="utf-8") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                previous = list_captures(self.captures_dir)
+                timestamp = self.collected_at
+                if previous and timestamp.strftime(CAPTURE_TS_FORMAT) <= previous[-1]:
+                    # ID theo thứ tự công bố; manifest vẫn giữ giờ thu thực tế.
+                    timestamp = datetime.strptime(previous[-1], CAPTURE_TS_FORMAT) + timedelta(
+                        seconds=1
+                    )
+                target = self.captures_dir / timestamp.strftime(CAPTURE_TS_FORMAT)
+                manifest = Manifest.model_validate(
+                    {
+                        "schema": "h4wk.manifest/1",
+                        "source_url": self.source_url,
+                        "collected_at": self.collected_at,
+                        "collector": self.collector,
+                        "trigger": self.trigger,
+                        "level": self.level,
+                        "tool_version": f"h4wk {version('h4wk')}",
+                        "sources": source_calls,
+                        "files": files,
+                        "previous_capture": previous[-1] if previous else None,
+                    }
+                )
+                (self.tmp / "manifest.json").write_text(
+                    manifest.model_dump_json(indent=2), encoding="utf-8"
+                )
+                os.rename(self.tmp, target)
         except BaseException:
             self.abort()
             raise

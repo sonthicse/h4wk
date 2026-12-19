@@ -1,6 +1,5 @@
 import json
 import re
-from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -22,11 +21,10 @@ from h4wk.evidence.models import FileEntry, Manifest
 from h4wk.evidence.run_view import read_run_evidence
 from h4wk.evidence.writer import list_captures, sha256_file
 from h4wk.jobs import pipeline
-from h4wk.jobs.pipeline import latest_findings
 from h4wk.jobs.run_result import apply_result, discard_result
 from h4wk.media.run import RunEvidence
 from h4wk.media.timeline import Timeline
-from h4wk.monitor.comments import observed_comments
+from h4wk.monitor.comments import comment_version, observed_comments
 
 router = APIRouter(prefix="/api/videos", tags=["videos"])
 catalog_router = APIRouter(prefix="/api/video-catalog", tags=["video-catalog"])
@@ -52,6 +50,7 @@ class CatalogRun(Contract):
     base_version: NonNegInt
     model: str
     question: str
+    incomplete: bool
 
 
 class CatalogPage(Contract):
@@ -62,6 +61,7 @@ class CatalogDetail(Contract):
     video: CatalogVideo
     captures: list[CatalogCapture]
     runs: list[CatalogRun]
+    latest_run: CatalogRun | None
 
 
 def _project(model: type[Contract], row: dict) -> Contract:
@@ -94,8 +94,10 @@ def get_catalog_video(
     video = catalog.get_video(video_id)
     if video is None:
         raise _not_found()
+    latest = catalog.latest_run(video_id)
     return CatalogDetail(
         video=_project(CatalogVideo, video),
+        latest_run=_project(CatalogRun, latest) if latest else None,
         captures=[
             _project(CatalogCapture, row)
             for row in catalog.list_captures(video_id, limit=limit, offset=capture_offset)
@@ -111,6 +113,7 @@ class RunAnalysisView(Contract):
     run_id: str
     findings: list[AnalysisFinding]
     question_version: str
+    finding_keys: list[str]
 
 
 class RunComparisonSide(Contract):
@@ -143,6 +146,7 @@ class CatalogRunDetail(Contract):
     evidence: RunEvidence
     analysis: RunAnalysisView
     comments: list[Comment]
+    video: Video
 
 
 @catalog_router.get(
@@ -166,8 +170,10 @@ def get_catalog_run(video_id: str, run_id: str) -> CatalogRunDetail:
             run_id=view.analysis.run_id,
             findings=view.analysis.findings,
             question_version=view.analysis.question_version,
+            finding_keys=[finding.input.key for finding in view.analysis.findings],
         ),
         comments=view.comments,
+        video=view.video,
     )
 
 
@@ -209,7 +215,7 @@ def _comparison_side(catalog: RunCatalog, row: dict, result: AnalysisResult) -> 
 )
 def compare_catalog_run(video_id: str, run_id: str) -> RunComparison:
     catalog, draft_row = _published_run(video_id, run_id)
-    if draft_row["status"] != "draft":
+    if draft_row["status"] not in ("draft", "partial"):
         raise HTTPException(status.HTTP_409_CONFLICT, "Run is no longer a draft")
     video = catalog.get_video(video_id)
     if video is None:
@@ -238,6 +244,12 @@ def compare_catalog_run(video_id: str, run_id: str) -> RunComparison:
     except (OSError, ValueError):
         raise HTTPException(status.HTTP_409_CONFLICT, "Run comparison is unavailable") from None
     after = {item.input.key: item for item in draft_result.findings}
+
+    def changed(prior: AnalysisFinding, item: AnalysisFinding) -> bool:
+        return prior.input.severity != item.input.severity or (
+            {ref.id: ref for ref in prior.evidence} != {ref.id: ref for ref in item.evidence}
+        )
+
     changes = [
         *[
             RunFindingChange(before=None, after=item)
@@ -247,19 +259,21 @@ def compare_catalog_run(video_id: str, run_id: str) -> RunComparison:
         *[
             RunFindingChange(before=item, after=None)
             for key, item in before.items()
-            if key not in after
+            if key not in after and not draft_row["incomplete"]
         ],
         *[
             RunFindingChange(before=before[key], after=item)
             for key, item in after.items()
-            if key in before and before[key] != item
+            if key in before and changed(before[key], item)
         ],
     ]
     return RunComparison(
         current=current,
         draft=draft,
         changes=changes,
-        unchanged=sum(before.get(key) == item for key, item in after.items()),
+        unchanged=sum(
+            key in before and not changed(before[key], item) for key, item in after.items()
+        ),
     )
 
 
@@ -307,6 +321,44 @@ def get_run_media(video_id: str, run_id: str) -> FileResponse:
     )
 
 
+class SavedMedia(Contract):
+    evidence: RunEvidence
+    speech_to_text: Transcript | None
+
+
+def _media_evidence(catalog: RunCatalog, video_id: str, row: dict, refs: dict) -> RunEvidence:
+    run_id = row["id"]
+    evidence = RunEvidence.model_validate_json(
+        catalog.read_media_file(video_id, run_id, "evidence.json", refs)
+    )
+    if (evidence.video_id, evidence.run_id, evidence.capture) != (video_id, run_id, row["capture"]):
+        raise ValueError("Invalid evidence identity")
+    return evidence
+
+
+@catalog_router.get("/{video_id}/media-evidence")
+def get_saved_media(video_id: str) -> SavedMedia | None:
+    catalog = RunCatalog(get_engine(), data_dir())
+    for row in catalog.media_runs(video_id):
+        try:
+            refs = catalog.media_refs(video_id, row)
+            if not refs:
+                continue
+            evidence = _media_evidence(catalog, video_id, row, refs)
+            stt_path = "transcripts/stt.vi.json"
+            stt = (
+                Transcript.model_validate_json(
+                    catalog.read_media_file(video_id, row["id"], stt_path, refs)
+                )
+                if stt_path in refs
+                else None
+            )
+            return SavedMedia(evidence=evidence, speech_to_text=stt)
+        except (OSError, ValueError):
+            raise HTTPException(status.HTTP_409_CONFLICT, "Saved media is unavailable") from None
+    return None
+
+
 @catalog_router.get(
     "/{video_id}/runs/{run_id}/image",
     response_class=Response,
@@ -315,17 +367,15 @@ def get_run_media(video_id: str, run_id: str) -> FileResponse:
 def get_run_image(
     video_id: str, run_id: str, evidence_id: str = Query(min_length=1, max_length=2048)
 ) -> Response:
-    catalog, row = _published_run(video_id, run_id)
+    catalog = RunCatalog(get_engine(), data_dir())
+    row = catalog.get_run(video_id, run_id)
+    if row is None:
+        raise _not_found("run")
     try:
-        evidence = RunEvidence.model_validate_json(
-            catalog.read_run_file(run_id, "evidence.json", video_id=video_id)
-        )
-        if (evidence.video_id, evidence.run_id, evidence.capture) != (
-            video_id,
-            run_id,
-            row["capture"],
-        ):
-            raise ValueError("Invalid evidence identity")
+        refs = catalog.media_refs(video_id, row)
+        if not refs:
+            raise ValueError("Missing media manifest")
+        evidence = _media_evidence(catalog, video_id, row, refs)
         item = next((item for item in evidence.items if item.id == evidence_id), None)
         if item is None or item.kind == "speech":
             raise _not_found("run image")
@@ -340,8 +390,8 @@ def get_run_image(
         if item.start is None:
             content = catalog.read_capture_image(video_id, row["capture"], item.frame)
         else:
-            content = catalog.read_run_file(run_id, item.frame, video_id=video_id)
-    except ValueError:
+            content = catalog.read_media_file(video_id, run_id, item.frame, refs)
+    except (OSError, ValueError):
         raise HTTPException(status.HTTP_409_CONFLICT, "Run image is unavailable") from None
     return Response(
         content,
@@ -359,7 +409,7 @@ def _draft_run(video_id: str, run_id: str) -> RunCatalog:
     row = catalog.get_run(video_id, run_id)
     if row is None:
         raise _not_found("run")
-    if row["status"] != "draft":
+    if row["status"] not in ("draft", "partial"):
         raise HTTPException(status.HTTP_409_CONFLICT, "Run is no longer a draft")
     return catalog
 
@@ -380,7 +430,7 @@ def apply_catalog_run(video_id: str, run_id: str, body: ApplyRunBody, actor: Act
     except (Changed, alerts.Changed):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "Video, comments, or alert changed. Analyze again before applying.",
+            "Video, run, comments, or alert changed. Open the latest draft before applying.",
         ) from None
     except ValueError:
         raise HTTPException(status.HTTP_409_CONFLICT, "Run cannot be applied") from None
@@ -444,22 +494,6 @@ def reanalyze_catalog_capture(video_id: str, capture: CaptureTs, actor: ActorDep
 
 _VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _FRAME = re.compile(r"^[0-9]{6,}\.jpg$")
-
-
-class SeverityCounts(BaseModel):
-    high: int = 0
-    medium: int = 0
-    low: int = 0
-
-
-class VideoSummary(BaseModel):
-    id: str
-    title: str
-    channel: str | None
-    published_at: VnDatetime | None
-    view_count: int | None
-    findings: SeverityCounts
-    latest_capture: str
 
 
 class CaptureSummary(BaseModel):
@@ -532,34 +566,6 @@ def _derived_transcripts(d: Path, capture: str) -> list[Transcript]:
     return out
 
 
-@router.get("")
-def list_videos(latest_only: bool = False) -> list[VideoSummary]:
-    counts: dict[str, Counter[str]] = {}
-    for f in latest_findings(latest_only):
-        counts.setdefault(f.video_id, Counter())[f.severity] += 1
-    root = data_dir() / "videos"
-    out = []
-    for d in sorted(root.iterdir()) if root.is_dir() else []:
-        found = _latest_with_video(d)
-        if found is None:
-            continue
-        cap, n = found
-        assert n.video is not None
-        out.append(
-            VideoSummary(
-                id=n.video.id,
-                title=n.video.title,
-                channel=n.channel.title if n.channel else None,
-                published_at=n.video.published_at,
-                view_count=n.video.view_count,
-                findings=SeverityCounts(**counts.get(d.name, {})),
-                latest_capture=_captures(d)[-1],
-            )
-        )
-    out.sort(key=lambda v: v.latest_capture, reverse=True)
-    return out
-
-
 @router.get("/{video_id}")
 def get_video(video_id: str) -> VideoDetail:
     d = _video_dir(video_id)
@@ -606,9 +612,9 @@ def _candidates(d: Path, capture: str | None) -> list[str]:
     return [_capture(d, capture)] if capture else list(reversed(_captures(d)))
 
 
-def _media_path(d: Path, cap: str) -> Path | None:
+def _media_path(d: Path, cap: str, *, original: bool = False) -> Path | None:
     proxy = d / "derived" / cap / "proxy_720p.mp4"
-    if proxy.is_file():
+    if not original and proxy.is_file():
         return proxy
     n = _normalized(d, cap)
     for m in n.media if n else []:
@@ -654,13 +660,70 @@ def get_comments(video_id: str, capture: str | None = None) -> list[Comment]:
     return [comment for comment in current.values() if comment is not None]
 
 
+class CommentEvidence(Contract):
+    comment: Comment
+    parent: Comment | None
+    historical: bool
+    observed: bool
+
+
+@router.get("/{video_id}/comment-evidence")
+def get_comment_evidence(
+    video_id: str,
+    evidence_video_id: str,
+    comment_id: str,
+    version: str,
+    kind: str,
+    parent_id: str | None = None,
+    parent_version: int | None = None,
+) -> CommentEvidence:
+    if video_id != evidence_video_id:
+        raise _not_found("comment evidence")
+    engine = get_engine()
+    try:
+        ref = alerts.CommentRef(
+            video_id=video_id,
+            comment_id=comment_id,
+            version=version,
+            kind=kind,
+            parent_id=parent_id,
+            parent_version=parent_version,
+        )
+        if ref.kind == "monitor":
+            item = comment_version(
+                engine,
+                video_id,
+                comment_id,
+                int(version),
+                parent_id=ref.parent_id,
+                parent_version=ref.parent_version,
+            )
+            if item is None:
+                raise ValueError("Missing comment version")
+            comment, parent, historical, observed = item
+        else:
+            snapshot = {
+                c.id: c
+                for c in RunCatalog(engine, data_dir()).run_comments(version, video_id=video_id)
+            }
+            comment = snapshot[comment_id]
+            parent = snapshot.get(comment.parent_id) if comment.parent_id else None
+            current = observed_comments(engine, video_id)
+            live = current.get(comment_id)
+            observed = comment_id not in current or live is not None
+            historical = True
+    except (ValueError, KeyError):
+        raise _not_found("comment evidence") from None
+    return CommentEvidence(comment=comment, parent=parent, historical=historical, observed=observed)
+
+
 @router.get("/{video_id}/media", response_class=FileResponse)
-def get_media(video_id: str, capture: str | None = None) -> FileResponse:
+def get_media(video_id: str, capture: str | None = None, original: bool = False) -> FileResponse:
     d = _video_dir(video_id)
     for cap in _candidates(d, capture):
-        path = _media_path(d, cap)
+        path = _media_path(d, cap, original=original)
         if path is not None:
-            return FileResponse(path, media_type="video/mp4")
+            return FileResponse(path, media_type=None if original else "video/mp4")
     raise _not_found("media")
 
 

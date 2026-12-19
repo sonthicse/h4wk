@@ -31,6 +31,19 @@ class MonitorStatistics:
             """)
             )
 
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+            conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS monitor_channel_metadata (
+                channel_id TEXT PRIMARY KEY, title TEXT NOT NULL, handle TEXT,
+                description TEXT NOT NULL, joined_at TEXT, source TEXT NOT NULL,
+                observed_at REAL NOT NULL, avatar_url TEXT)""")
+            if "avatar_url" not in {
+                row[1]
+                for row in conn.exec_driver_sql("PRAGMA table_info(monitor_channel_metadata)")
+            }:
+                conn.exec_driver_sql(
+                    "ALTER TABLE monitor_channel_metadata ADD COLUMN avatar_url TEXT"
+                )
+
     def _save(
         self,
         kind: str,
@@ -88,6 +101,29 @@ class MonitorStatistics:
             source,
             observed_at,
         )
+        with self.engine.begin() as conn:
+            conn.exec_driver_sql(
+                """INSERT INTO monitor_channel_metadata
+                    (channel_id, title, handle, description, joined_at, source,
+                     observed_at, avatar_url)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(channel_id) DO UPDATE SET title=excluded.title,
+                    handle=COALESCE(excluded.handle, monitor_channel_metadata.handle),
+                    description=excluded.description, joined_at=excluded.joined_at,
+                    source=excluded.source, observed_at=excluded.observed_at,
+                    avatar_url=COALESCE(excluded.avatar_url, monitor_channel_metadata.avatar_url)
+                WHERE excluded.observed_at > monitor_channel_metadata.observed_at""",
+                (
+                    channel.id,
+                    channel.title,
+                    channel.handle,
+                    channel.description,
+                    channel.created_at.isoformat() if channel.created_at else None,
+                    source,
+                    observed_at.timestamp(),
+                    channel.avatar_url,
+                ),
+            )
 
     def save_video(
         self,
@@ -111,6 +147,7 @@ class MonitorStatistics:
             "like_count": video.like_count,
             "comment_count": video.comment_count,
             "dislike_count": video.dislike_count,
+            "share_count": video.share_count,
         }
         values.update(extra or {})
         self._save("video", video.id, values, source, observed_at)

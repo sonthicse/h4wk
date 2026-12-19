@@ -5,7 +5,10 @@ from pydantic import Field
 
 from h4wk.alerts import query, service
 from h4wk.api.deps import current_actor
-from h4wk.core.types import Contract
+from h4wk.core.config import data_dir
+from h4wk.core.db import get_engine
+from h4wk.core.types import CaptureTs, Contract, RelPath
+from h4wk.evidence.catalog import RunCatalog
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 ActorDep = Annotated[str, Depends(current_actor)]
@@ -29,8 +32,9 @@ def list_alerts(
     severity: service.Severity | None = None,
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
+    sort: query.AlertSort = "priority",
 ) -> query.AlertPage:
-    return query.list_alerts(q, status, severity, offset, limit)
+    return query.list_alerts(q, status, severity, offset, limit, sort)
 
 
 @router.get("/{video_id}", responses={404: {"description": "Alert not found"}})
@@ -39,6 +43,32 @@ def detail(video_id: str) -> service.Alert:
     if alert is None:
         raise HTTPException(404, "alert not found")
     return alert
+
+
+class AlertPreview(Contract):
+    capture: CaptureTs
+    title: str
+    channel: str | None
+    thumbnail: RelPath | None
+
+
+@router.get("/{video_id}/preview")
+def preview(video_id: str) -> AlertPreview | None:
+    catalog = RunCatalog(get_engine(), data_dir())
+    captures = catalog.list_captures(video_id, limit=1, offset=0)
+    if not captures:
+        return None
+    capture = captures[0]["capture"]
+    try:
+        data = catalog.read_capture(video_id, capture, verify_all=False)
+    except ValueError:
+        return None
+    return AlertPreview(
+        capture=capture,
+        title=data.video.title,
+        channel=data.channel.title if data.channel else None,
+        thumbnail=next((image.file for image in data.thumbnails if image.file), None),
+    )
 
 
 @router.post(

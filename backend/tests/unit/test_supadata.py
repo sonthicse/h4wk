@@ -33,6 +33,8 @@ def test_video_and_channel() -> None:
     assert v.duration_s == 40 and v.view_count == 12 and v.like_count is None
     assert v.tags == ["thử nghiệm", "h4wk"]
     assert v.published_at.utcoffset().total_seconds() == 7 * 3600
+    assert s.video_from_supadata({**d, "uploadDate": "2026-11-18"}).published_at is None
+    assert s.video_from_supadata({**d, "uploadDate": "2026-11-18T09:00:31"}).published_at is None
     c = s.channel_from_supadata(d)
     assert (c.id, c.title) == ("UCh4wkDemoChannel000000", "Kênh thử nghiệm h4wk")
 

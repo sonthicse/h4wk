@@ -7,8 +7,7 @@ import pytest
 from _analysis_sample import ENTITY, _data
 from fastapi.testclient import TestClient
 
-from h4wk.analysis import jev, jev_log
-from h4wk.core.types import VN_TZ
+from h4wk.analysis import jev
 from h4wk.media.timeline import FrameOcr, Segment
 
 SECRET = "tsk-THISISAFULLSECRETKEY0003"
@@ -97,108 +96,9 @@ def test_log_never_contains_text_images_or_key(data_dir, monkeypatch):
     }
 
 
-def _write(data_dir, rows):
-    (data_dir / "jev_calls.jsonl").write_text(
-        "".join(json.dumps(r) + "\n" for r in rows) + "không phải json\n", encoding="utf-8"
-    )
-
-
-def _row(at, source="ocr", status="ok", **fields):
-    return {
-        "at": at.isoformat(),
-        "video_id": "v1",
-        "capture": "20261121T000000",
-        "run_id": "r1",
-        "source_kind": source,
-        "images": 0,
-        "input_tokens": 10,
-        "output_tokens": 1,
-        "kept": False,
-        "status": status,
-        "retries_429": 0,
-    } | fields
-
-
-def test_usage_api_periods_sources_and_errors(client: TestClient, data_dir):
-    now = datetime.now(VN_TZ)
-    rows = [
-        _row(now, "title", kept=True),
-        _row(now, "description", images=0),
-        _row(now, "ocr", images=2, retries_429=3),
-        _row(now - timedelta(days=3), "speech", status="HTTP 500"),
-        _row(now - timedelta(days=20), "comment"),
-        _row(now - timedelta(days=40), "comment"),
-    ]
-    _write(data_dir, rows)
-    today = client.get("/api/settings/jev/usage?period=today").json()
-    assert today["requests"] == 3 and today["image_requests"] == 1 and today["retries_429"] == 3
-    assert today["kept"] == 1 and today["errors"] == 0 and today["input_tokens"] == 30
-    assert [s["source"] for s in today["by_source"]] == list(
-        ("speech", "ocr", "visual", "thumbnail", "comment", "metadata")
-    )
-    meta = next(s for s in today["by_source"] if s["source"] == "metadata")
-    assert meta["requests"] == 2 and meta["kept"] == 1
-    week = client.get("/api/settings/jev/usage?period=7d").json()
-    assert week["requests"] == 4 and week["errors"] == 1
-    assert week["recent_errors"][0]["status"] == "HTTP 500"
-    assert week["recent_errors"][0]["source"] == "speech"
-    month = client.get("/api/settings/jev/usage?period=30d").json()
-    assert month["requests"] == 5
-    assert "limit" not in month
-    for key in ("since", "until"):
-        assert datetime.fromisoformat(month[key]).utcoffset() == timedelta(hours=7)
-    assert datetime.fromisoformat(week["recent_errors"][0]["at"]).utcoffset() == timedelta(hours=7)
-
-
-def test_recent_errors_capped_at_five_newest_first(client: TestClient, data_dir):
-    now = datetime.now(VN_TZ)
-    _write(data_dir, [_row(now - timedelta(minutes=i), status=f"HTTP {500 + i}") for i in range(8)])
-    errors = client.get("/api/settings/jev/usage?period=7d").json()["recent_errors"]
-    assert [e["status"] for e in errors] == [f"HTTP {500 + i}" for i in range(5)]
-
-
-def test_usage_empty_and_bad_period(client: TestClient, data_dir):
-    body = client.get("/api/settings/jev/usage").json()
-    assert body["requests"] == 0 and len(body["by_source"]) == 6
-    assert body["input_tokens"] is None and body["output_tokens"] is None
-    assert all(row["input_tokens"] is None for row in body["by_source"])
-    assert client.get("/api/settings/jev/usage?period=1y").status_code == 422
-
-
-def test_connection_test_ok_error_and_no_key(client: TestClient, data_dir, monkeypatch):
-    monkeypatch.setattr(jev.secrets, "get", lambda name: None)
-    assert client.post("/api/settings/jev/test").json() == {
-        "ok": False,
-        "model": None,
-        "latency_ms": None,
-        "error": "TYPESAFE_API_KEY is not set",
-    }
-    monkeypatch.setattr(jev.secrets, "get", lambda name: SECRET)
-    monkeypatch.setattr(jev, "_call", lambda key, state, questions, images=(): _answer())
-    ok = client.post("/api/settings/jev/test").json()
-    assert ok["ok"] is True and ok["model"] == "jev-test" and ok["latency_ms"] >= 0
-
-    def fail(*args, **kwargs):
-        raise RuntimeError(f"HTTP 401 {SECRET}")
-
-    monkeypatch.setattr(jev, "_call", fail)
-    bad = client.post("/api/settings/jev/test")
-    assert bad.json()["ok"] is False and SECRET not in bad.text
-    audit = (data_dir / "log" / "audit.jsonl").read_text(encoding="utf-8")
-    assert "settings.jev.test" in audit and SECRET not in audit
-    usage = client.get("/api/settings/jev/usage").json()
-    assert usage["requests"] == 2
-    assert usage["by_source"][-1]["source"] == "connection_test"
-    assert usage["recent_errors"][0]["video_id"] is None
-
-
-def test_dashboard_has_jev_usage_field(client: TestClient, data_dir):
-    assert client.get("/api/dashboard").json()["jev_usage"] is None
-
-
-def test_month_start_uses_vietnam_time():
-    utc_evening = datetime.fromisoformat("2026-10-31T18:00:00+00:00")
-    assert jev_log.month_start(utc_evening).isoformat() == "2026-11-01T00:00:00+07:00"
+def test_legacy_usage_and_test_routes_are_retired(client: TestClient):
+    assert client.get("/api/settings/jev/usage").status_code == 404
+    assert client.post("/api/settings/jev/test").status_code == 404
 
 
 @pytest.mark.parametrize("usage", [TEXT_MARK, {"input_tokens": True, "output_tokens": -1}])
@@ -208,54 +108,3 @@ def test_malformed_usage_records_null_tokens(data_dir, monkeypatch, usage):
     assert first["input_tokens"] is None and first["output_tokens"] is None
     assert second["input_tokens"] == 100
     assert TEXT_MARK not in json.dumps(first)
-
-
-@pytest.mark.parametrize("reply", [None, {}, {"model": "test", "answers": {}}])
-def test_connection_rejects_invalid_reply(client, data_dir, monkeypatch, reply):
-    monkeypatch.setattr(jev.secrets, "get", lambda name: SECRET)
-    monkeypatch.setattr(jev, "_call", lambda *args: reply)
-    assert client.post("/api/settings/jev/test").json()["ok"] is False
-    (row,) = _lines(data_dir)
-    assert row["status"] == "error" and row["source_kind"] == "connection_test"
-    assert all(row[k] is None for k in ("video_id", "capture", "run_id"))
-
-
-def test_connection_retry_is_one_request(client, data_dir, monkeypatch):
-    replies = iter([HTTPError(jev.URL, 429, "", {"retry-after": "0"}, None), _answer()])
-
-    def urlopen(request, timeout):
-        reply = next(replies)
-        if isinstance(reply, Exception):
-            raise reply
-        return io.BytesIO(json.dumps(reply).encode("utf-8"))
-
-    monkeypatch.setattr(jev.secrets, "get", lambda name: SECRET)
-    monkeypatch.setattr(jev.urllib.request, "urlopen", urlopen)
-    assert client.post("/api/settings/jev/test").json()["ok"] is True
-    (row,) = _lines(data_dir)
-    assert row["retries_429"] == 1 and row["input_tokens"] == 100
-
-
-def test_dashboard_month_counts_only_reported_tokens(client, data_dir, monkeypatch):
-    now = datetime.fromisoformat("2026-11-01T00:01:00+07:00")
-
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz):
-            return now.astimezone(tz)
-
-    monkeypatch.setattr("h4wk.api.dashboard.datetime", Clock)
-    _write(
-        data_dir,
-        [
-            {**_row(now - timedelta(minutes=2)), "input_tokens": 999},
-            {**_row(now - timedelta(minutes=1)), "input_tokens": 0, "output_tokens": None},
-            {**_row(now), "input_tokens": "invalid", "output_tokens": None},
-            {**_row(now + timedelta(minutes=1)), "input_tokens": 999},
-        ],
-    )
-    assert client.get("/api/dashboard").json()["jev_usage"] == {
-        "requests": 2,
-        "input_tokens": 0,
-        "output_tokens": None,
-    }

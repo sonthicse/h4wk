@@ -1,3 +1,4 @@
+import { ExternalLink } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { formatVnDateTime } from '@/lib/format'
@@ -26,8 +27,8 @@ export default function ManifestCard({ manifest }: { manifest: Manifest }) {
               <code>{manifest.schema}</code>
             </Row>
             <Row label="Source URL">
-              <a className="underline" href={manifest.source_url} target="_blank" rel="noreferrer">
-                {manifest.source_url}
+              <a className="inline-flex rounded-md border p-2 hover:bg-muted" aria-label="Open source video (new tab)" title="Open source video" href={manifest.source_url} target="_blank" rel="noreferrer">
+                <ExternalLink aria-hidden="true" className="size-4" />
               </a>
             </Row>
             <Row label="Collected at">{formatVnDateTime(manifest.collected_at)} (GMT+7)</Row>

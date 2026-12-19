@@ -7,15 +7,14 @@ from h4wk.core.db import WatchItemRow, get_engine
 from h4wk.core.entities import load_entities
 from h4wk.core.types import VN_TZ
 from h4wk.core.workspace import init_workspace
-from h4wk.watchlist import service
 
 
 def test_init_adds_no_entity_or_channel(data_dir, config_dir):
     init_workspace(data_dir, config_dir)
-    assert load_entities() == [] and service.load_channels() == []
+    assert load_entities() == []
 
 
-def test_init_moves_old_entities_and_watchlist_to_config(data_dir, config_dir):
+def test_init_leaves_old_entities_and_watchlist_untouched(data_dir, config_dir):
     data_dir.mkdir(parents=True)
     old = [{"id": "e_01", "name": "Nguyễn Văn A", "aliases": ["Ông A"], "abbreviations": []}]
     (data_dir / "entities.json").write_text(json.dumps(old), encoding="utf-8")
@@ -40,7 +39,6 @@ def test_init_moves_old_entities_and_watchlist_to_config(data_dir, config_dir):
     assert (data_dir / "entities.json").is_file()
     assert not (data_dir / "entities.json.migrated").exists()
     assert load_entities() == []
-    assert (config_dir / "watchlist.toml").is_file()
-    [channel] = service.load_channels()
-    assert (channel.id, channel.channel_id, channel.level) == ("w_002", "UC123", "metadata")
-    assert service.get_item("w_002").initialized
+    assert not (config_dir / "watchlist.toml").exists()
+    with Session(get_engine(data_dir)) as session:
+        assert session.get(WatchItemRow, "w_002").initialized

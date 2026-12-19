@@ -7,9 +7,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from h4wk.analysis import providers
 from h4wk.collectors import registry
 from h4wk.collectors.base import Blocked, FetchResult
 from h4wk.collectors.models import Cap, Normalized
+from h4wk.core import ai_settings
 from h4wk.jobs import pipeline, queue
 from h4wk.media import ocr, stt
 
@@ -52,7 +54,9 @@ class SampleCollector:
         elif cap == Cap.MEDIA:
             shutil.copy(SAMPLE / "sources/ytdlp/h4wkDemo001.mp4", workdir / "v.mp4")
             data["media"] = [{"kind": "video", "file": f"sources/{workdir.name}/v.mp4"}]
-        return FetchResult(normalized=Normalized.model_validate(data))
+        return FetchResult(
+            normalized=Normalized.model_validate(data), comments_complete=cap == Cap.COMMENTS
+        )
 
     def health_check(self):  # noqa: ANN201
         raise NotImplementedError
@@ -63,6 +67,17 @@ def fake_source(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, data_dir: Path
 ) -> dict:
     holder = {"fail": False}
+    settings = ai_settings.load()
+    settings.providers[0].enabled = True
+    settings.providers[0].endpoint = "http://localhost:8000/v1/systemone"
+    ai_settings.save(settings)
+
+    def answer(_providers, _state, questions, **_kwargs):
+        return providers.Result(
+            {"answers": {name: {"noul": 0} for name in questions}}, "onejev", "fixture", []
+        )
+
+    monkeypatch.setattr(providers, "ask", answer)
     monkeypatch.setattr(registry, "COLLECTORS", {"fake": lambda: SampleCollector(holder["fail"])})
     if request.node.get_closest_marker("gpu"):
         model = stt.MODEL

@@ -3,6 +3,8 @@ import json
 from datetime import datetime
 from typing import Literal
 
+from pydantic import Field as ContractField
+from pydantic import model_validator
 from sqlalchemy import Connection, Engine, text
 from sqlmodel import Field, Session, SQLModel, select
 
@@ -15,6 +17,29 @@ DecisionStatus = Literal["confirmed", "false_positive", "needs_evidence"]
 _ORDER = {name: index for index, name in enumerate(("low", "medium", "high", "critical"))}
 
 
+class CommentRef(Contract):
+    video_id: str = ContractField(min_length=1)
+    comment_id: str = ContractField(min_length=1)
+    version: str = ContractField(min_length=1)
+    kind: Literal["monitor", "run"]
+    parent_id: str | None = None
+    parent_version: int | None = ContractField(default=None, ge=1, le=2**63 - 1)
+
+    @model_validator(mode="after")
+    def _version(self):
+        if self.kind == "monitor" and not (
+            self.version.isascii()
+            and self.version.isdecimal()
+            and self.version[0] != "0"
+            and len(self.version) <= 19
+            and int(self.version) <= 2**63 - 1
+        ):
+            raise ValueError("Invalid Monitor comment version")
+        if self.kind == "run" and not self.version.startswith("r_"):
+            raise ValueError("Invalid comment snapshot run")
+        return self
+
+
 class FindingInput(Contract):
     source_kind: str
     source_id: str
@@ -24,6 +49,8 @@ class FindingInput(Contract):
     category: str
     severity: Severity
     quote: str | None = None
+    comment_ref: CommentRef | None = None
+    run_id: str | None = None
 
     @property
     def key(self) -> str:

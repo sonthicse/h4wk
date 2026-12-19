@@ -97,6 +97,37 @@ def test_upload_list_get_delete_ref(client: TestClient, data_dir: Path) -> None:
     assert actions[-3:] == ["entity.ref.add", "entity.ref.add", "entity.ref.delete"]
 
 
+def test_person_and_organization_keep_old_reference_snapshot(client):
+    from h4wk.core.entities import load_snapshot, snapshot_entities
+
+    person = client.post("/api/entities", json={"name": "Person", "kind": "person"}).json()
+    organization = client.post(
+        "/api/entities",
+        json={
+            "name": "Organization",
+            "kind": "organization",
+            "description": "Example",
+            "aliases": ["Org"],
+            "abbreviations": ["ORG"],
+        },
+    ).json()
+    face = client.post(f"/api/entities/{person['id']}/refs/face", content=PNG).json()
+    logo = client.post(f"/api/entities/{organization['id']}/refs/image", content=JPG).json()
+    before = snapshot_entities()
+    assert client.delete(logo["url"]).status_code == 204
+    assert (
+        client.post(f"/api/entities/{organization['id']}/refs/image", content=PNG).status_code
+        == 201
+    )
+    after = snapshot_entities()
+    old_person, old_org = load_snapshot(before)
+    new_org = load_snapshot(after)[1]
+    assert before != after and old_person["refs"]["face"][0]["sha256"] == face["sha256"]
+    assert old_org["entity"] == organization
+    assert old_org["refs"]["image"][0]["sha256"] == logo["sha256"]
+    assert new_org["refs"]["image"][0]["sha256"] != logo["sha256"]
+
+
 def test_same_image_twice_is_stored_once(client: TestClient) -> None:
     _add(client)
     a = client.post("/api/entities/e_01/refs/face", content=PNG).json()

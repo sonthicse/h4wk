@@ -89,6 +89,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/alerts/{video_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview */
+        get: operations["preview_api_alerts__video_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/alerts/{video_id}/decisions": {
         parameters: {
             query?: never;
@@ -227,23 +244,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/reanalyze": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Reanalyze */
-        post: operations["reanalyze_api_reanalyze_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/jobs": {
         parameters: {
             query?: never;
@@ -312,15 +312,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/findings": {
+    "/api/monitor/videos": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Findings */
-        get: operations["findings_api_findings_get"];
+        /** List Monitor Videos */
+        get: operations["list_monitor_videos_api_monitor_videos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/monitor/videos/{video_id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Video Thumbnail */
+        get: operations["video_thumbnail_api_monitor_videos__video_id__thumbnail_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/monitor/comment-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Monitor Comment Queue */
+        get: operations["get_monitor_comment_queue_api_monitor_comment_queue_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -398,125 +432,6 @@ export interface paths {
         patch: operations["change_monitor_interval_api_monitor_channels__channel_id__schedules__kind__patch"];
         trace?: never;
     };
-    "/api/review/queue": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Review Queue */
-        get: operations["review_queue_api_review_queue_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/findings/{finding_id}/decisions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Finding Decisions */
-        get: operations["finding_decisions_api_findings__finding_id__decisions_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/findings/{finding_id}/decision": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Decide */
-        post: operations["decide_api_findings__finding_id__decision_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/review/videos": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Video Queue */
-        get: operations["video_queue_api_review_videos_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/videos/{video_id}/verdict": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Video Verdict */
-        get: operations["video_verdict_api_videos__video_id__verdict_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/videos/{video_id}/decision": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Decide Video */
-        post: operations["decide_video_api_videos__video_id__decision_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/videos": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Videos */
-        get: operations["list_videos_api_videos_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/videos/{video_id}": {
         parameters: {
             query?: never;
@@ -577,6 +492,23 @@ export interface paths {
         };
         /** Get Comments */
         get: operations["get_comments_api_videos__video_id__comments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/videos/{video_id}/comment-evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Comment Evidence */
+        get: operations["get_comment_evidence_api_videos__video_id__comment_evidence_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -704,6 +636,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/video-catalog/{video_id}/media-evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Saved Media */
+        get: operations["get_saved_media_api_video_catalog__video_id__media_evidence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/video-catalog/{video_id}/runs/{run_id}/image": {
         parameters: {
             query?: never;
@@ -815,76 +764,6 @@ export interface paths {
         };
         /** Get File */
         get: operations["get_file_api_videos__video_id__captures__capture__files__path__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/watchlist": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Watchlist */
-        get: operations["list_watchlist_api_watchlist_get"];
-        put?: never;
-        /** Add Watch */
-        post: operations["add_watch_api_watchlist_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/watchlist/{item_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Watch */
-        delete: operations["delete_watch_api_watchlist__item_id__delete"];
-        options?: never;
-        head?: never;
-        /** Update Watch */
-        patch: operations["update_watch_api_watchlist__item_id__patch"];
-        trace?: never;
-    };
-    "/api/watchlist/{item_id}/check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Check Now */
-        post: operations["check_now_api_watchlist__item_id__check_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Events */
-        get: operations["list_events_api_events_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1032,24 +911,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/settings/watchlist": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Watchlist Settings */
-        get: operations["get_watchlist_settings_api_settings_watchlist_get"];
-        /** Put Watchlist Settings */
-        put: operations["put_watchlist_settings_api_settings_watchlist_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/settings/jev": {
         parameters: {
             query?: never;
@@ -1080,40 +941,6 @@ export interface paths {
         post?: never;
         /** Delete Jev Key */
         delete: operations["delete_jev_key_api_settings_jev_key_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/settings/jev/usage": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Jev Usage */
-        get: operations["jev_usage_api_settings_jev_usage_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/settings/jev/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Test Jev */
-        post: operations["test_jev_api_settings_jev_test_post"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1185,6 +1012,10 @@ export interface components {
             /** Pending */
             pending: number;
             by_severity: components["schemas"]["AlertSeverityCounts"];
+            /** By Status */
+            by_status: {
+                [key: string]: number;
+            };
         };
         /** AlertPage */
         AlertPage: {
@@ -1192,6 +1023,17 @@ export interface components {
             items: components["schemas"]["AlertSummary"][];
             /** Total */
             total: number;
+        };
+        /** AlertPreview */
+        AlertPreview: {
+            /** Capture */
+            capture: string;
+            /** Title */
+            title: string;
+            /** Channel */
+            channel: string | null;
+            /** Thumbnail */
+            thumbnail: string | null;
         };
         /** AlertSeverityCounts */
         AlertSeverityCounts: {
@@ -1219,6 +1061,15 @@ export interface components {
             severity: ("low" | "medium" | "high" | "critical") | null;
             /** Active */
             active: boolean;
+            /** Title */
+            title?: string | null;
+            /** Published At */
+            published_at?: string | null;
+            /**
+             * Finding Count
+             * @default 0
+             */
+            finding_count: number;
         };
         /** AnalysisEvidence */
         AnalysisEvidence: {
@@ -1253,11 +1104,22 @@ export interface components {
          * @enum {string}
          */
         Cap: "video.metadata" | "channel.metadata" | "channel.videos" | "playlist.videos" | "video.transcripts" | "video.comments" | "video.thumbnails" | "video.media";
+        /** CaptureCoverage */
+        CaptureCoverage: {
+            what: components["schemas"]["Cap"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "collected" | "empty" | "partial" | "unavailable" | "not_requested" | "unknown";
+        };
         /** CaptureDetail */
         CaptureDetail: {
             manifest: components["schemas"]["Manifest"];
             /** Files */
             files: components["schemas"]["CaptureFile"][];
+            /** Coverage */
+            coverage: components["schemas"]["CaptureCoverage"][];
         };
         /** CaptureFile */
         CaptureFile: {
@@ -1299,6 +1161,7 @@ export interface components {
             captures: components["schemas"]["CatalogCapture"][];
             /** Runs */
             runs: components["schemas"]["CatalogRun"][];
+            latest_run: components["schemas"]["CatalogRun"] | null;
         };
         /** CatalogPage */
         CatalogPage: {
@@ -1319,6 +1182,8 @@ export interface components {
             model: string;
             /** Question */
             question: string;
+            /** Incomplete */
+            incomplete: boolean;
         };
         /** CatalogRunDetail */
         CatalogRunDetail: {
@@ -1329,6 +1194,7 @@ export interface components {
             analysis: components["schemas"]["RunAnalysisView"];
             /** Comments */
             comments: components["schemas"]["Comment"][];
+            video: components["schemas"]["Video"];
         };
         /** CatalogVideo */
         CatalogVideo: {
@@ -1345,11 +1211,6 @@ export interface components {
             /** Version */
             version: number;
         };
-        /**
-         * Category
-         * @enum {string}
-         */
-        Category: "insult" | "unsupported_accusation" | "fabrication" | "incitement" | "state_secret" | "violence" | "hate" | "forgery" | "legitimate_criticism" | "neutral";
         /** Channel */
         Channel: {
             /** Id */
@@ -1383,19 +1244,10 @@ export interface components {
              */
             links: string[];
         };
-        /** CheckResult */
-        CheckResult: {
-            /** New Videos */
-            new_videos: string[];
-            /** Checked At */
-            checked_at: string;
-        };
         /** CollectBody */
         CollectBody: {
             /** Url */
             url: string;
-            /** @default full */
-            level: components["schemas"]["CollectLevel"];
             /**
              * Force
              * @default false
@@ -1424,11 +1276,33 @@ export interface components {
             /** Like Count */
             like_count?: number | null;
         };
-        /**
-         * Confidence
-         * @enum {string}
-         */
-        Confidence: "unverified" | "likely" | "highly_likely";
+        /** CommentEvidence */
+        CommentEvidence: {
+            comment: components["schemas"]["Comment"];
+            parent: components["schemas"]["Comment"] | null;
+            /** Historical */
+            historical: boolean;
+            /** Observed */
+            observed: boolean;
+        };
+        /** CommentRef */
+        CommentRef: {
+            /** Video Id */
+            video_id: string;
+            /** Comment Id */
+            comment_id: string;
+            /** Version */
+            version: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "monitor" | "run";
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Parent Version */
+            parent_version?: number | null;
+        };
         /** Cost */
         Cost: {
             /** Quota Units */
@@ -1444,15 +1318,19 @@ export interface components {
             video_count: number;
             /** Capture Count */
             capture_count: number;
-            findings_by_severity: components["schemas"]["SeverityCounts"];
-            findings_by_status: components["schemas"]["StatusCounts"];
-            videos_by_review_status: components["schemas"]["StatusCounts"];
+            /** Running Jobs */
+            running_jobs: number;
+            featured_video: components["schemas"]["FeaturedVideo"] | null;
+            /** Video Status */
+            video_status: {
+                [key: string]: number;
+            };
+            /** Coverage */
+            coverage: {
+                [key: string]: number;
+            };
             /** Activity */
             activity: components["schemas"]["DayActivity"][];
-            youtube_quota: components["schemas"]["Usage"] | null;
-            supadata_credits: components["schemas"]["Usage"] | null;
-            jev_usage: components["schemas"]["JevMonthUsage"] | null;
-            top_video: components["schemas"]["TopVideo"] | null;
         };
         /** DayActivity */
         DayActivity: {
@@ -1463,8 +1341,8 @@ export interface components {
             date: string;
             /** Captures */
             captures: number;
-            /** Findings */
-            findings: number;
+            /** Analyzed */
+            analyzed: number;
         };
         /** Decision */
         Decision: {
@@ -1481,6 +1359,21 @@ export interface components {
             note: string;
             /** Severity */
             severity: ("low" | "medium" | "high" | "critical") | null;
+        };
+        /** DecisionBody */
+        DecisionBody: {
+            /** Expected Version */
+            expected_version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "confirmed" | "false_positive" | "needs_evidence";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /** Entity */
         Entity: {
@@ -1500,6 +1393,8 @@ export interface components {
             abbreviations: string[];
             /** Description */
             description?: string | null;
+            /** Kind */
+            kind?: ("person" | "organization") | null;
         };
         /** EntityCreate */
         EntityCreate: {
@@ -1517,6 +1412,8 @@ export interface components {
             abbreviations: string[];
             /** Description */
             description?: string | null;
+            /** Kind */
+            kind?: ("person" | "organization") | null;
         };
         /** EntityOut */
         EntityOut: {
@@ -1536,6 +1433,8 @@ export interface components {
             abbreviations: string[];
             /** Description */
             description?: string | null;
+            /** Kind */
+            kind?: ("person" | "organization") | null;
             ref_counts: components["schemas"]["RefCounts"];
         };
         /** EntityUpdate */
@@ -1548,43 +1447,31 @@ export interface components {
             abbreviations?: string[] | null;
             /** Description */
             description?: string | null;
+            /** Kind */
+            kind?: ("person" | "organization") | null;
         };
-        /** Event */
-        Event: {
-            /** Id */
-            id: number;
-            /** At */
-            at: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "channel_added" | "new_video" | "job_done" | "job_failed" | "review";
-            /** Message */
-            message: string;
-            /** Watch Item */
-            watch_item: string | null;
-            /** Video Id */
-            video_id: string | null;
-            /** Video Title */
-            video_title: string | null;
-            /** Channel Title */
-            channel_title: string | null;
-            /** Findings */
-            findings: number | null;
-            /** Error */
-            error: string | null;
-            job: components["schemas"]["EventJob"] | null;
-        };
-        /** EventJob */
-        EventJob: {
+        /** FeaturedVideo */
+        FeaturedVideo: {
             /** Id */
             id: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "waiting" | "queued" | "running" | "done" | "failed";
+            /** Title */
+            title: string;
+            /** Channel */
+            channel: string | null;
+            /** Duration S */
+            duration_s: number | null;
+            /** Preview Url */
+            preview_url: string | null;
+            /** Media Url */
+            media_url?: string | null;
+            /** Media Height */
+            media_height?: number | null;
+            /** Video Codec */
+            video_codec?: string | null;
+            /** Audio Codec */
+            audio_codec?: string | null;
+            /** Finding Count */
+            finding_count: number;
         };
         /** FileEntry */
         FileEntry: {
@@ -1608,65 +1495,6 @@ export interface components {
          * @enum {string}
          */
         FileStatus: "OK" | "FAIL" | "missing" | "unexpected";
-        /** Finding */
-        Finding: {
-            /** Id */
-            id: string;
-            /** Run Id */
-            run_id: string;
-            /** Video Id */
-            video_id: string;
-            /** Capture */
-            capture: string;
-            /**
-             * Analyzer
-             * @enum {string}
-             */
-            analyzer: "static" | "jev";
-            /** Analyzer Version */
-            analyzer_version: string;
-            model?: components["schemas"]["ModelRef"] | null;
-            source_kind: components["schemas"]["SourceKind"];
-            /**
-             * Triggers
-             * @default []
-             */
-            triggers: components["schemas"]["h4wk__analysis__models__Trigger"][];
-            /** Segment Id */
-            segment_id?: string | null;
-            /** Comment Id */
-            comment_id?: string | null;
-            /** Start */
-            start?: number | null;
-            /** End */
-            end?: number | null;
-            /**
-             * Quote
-             * @default
-             */
-            quote: string;
-            /** Frame */
-            frame?: string | null;
-            /** Bbox */
-            bbox?: [
-                number,
-                number,
-                number,
-                number
-            ] | null;
-            /** Entity */
-            entity?: string | null;
-            category: components["schemas"]["Category"];
-            severity: components["schemas"]["Severity"];
-            confidence: components["schemas"]["Confidence"];
-            /** Reason */
-            reason: string;
-            /**
-             * Occurrences
-             * @default []
-             */
-            occurrences: components["schemas"]["Occurrence"][];
-        };
         /** FindingBody */
         FindingBody: {
             /** Expected Version */
@@ -1695,6 +1523,9 @@ export interface components {
             severity: "low" | "medium" | "high" | "critical";
             /** Quote */
             quote?: string | null;
+            comment_ref?: components["schemas"]["CommentRef"] | null;
+            /** Run Id */
+            run_id?: string | null;
         };
         /** FindingView */
         FindingView: {
@@ -1748,103 +1579,9 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        /** JevError */
-        JevError: {
-            /** At */
-            at: string;
-            /** Status */
-            status: string;
-            /** Source */
-            source: string;
-            /** Video Id */
-            video_id: string | null;
-        };
-        /** JevMonthUsage */
-        JevMonthUsage: {
-            /** Requests */
-            requests: number;
-            /**
-             * Input Tokens
-             * @description Input tokens reported by TypeSafe, if available.
-             */
-            input_tokens: number | null;
-            /**
-             * Output Tokens
-             * @description Output tokens reported by TypeSafe, if available.
-             */
-            output_tokens: number | null;
-        };
         /** JevSettingsView */
         JevSettingsView: {
             key: components["schemas"]["KeyInfo"];
-        };
-        /** JevSourceUsage */
-        JevSourceUsage: {
-            /** Source */
-            source: string;
-            /** Requests */
-            requests: number;
-            /**
-             * Input Tokens
-             * @description Input tokens reported by TypeSafe, if available.
-             */
-            input_tokens: number | null;
-            /**
-             * Output Tokens
-             * @description Output tokens reported by TypeSafe, if available.
-             */
-            output_tokens: number | null;
-            /** Kept */
-            kept: number;
-            /** Errors */
-            errors: number;
-        };
-        /** JevTestResult */
-        JevTestResult: {
-            /** Ok */
-            ok: boolean;
-            /** Model */
-            model?: string | null;
-            /** Latency Ms */
-            latency_ms?: number | null;
-            /** Error */
-            error?: string | null;
-        };
-        /** JevUsage */
-        JevUsage: {
-            /**
-             * Period
-             * @enum {string}
-             */
-            period: "today" | "7d" | "30d";
-            /** Since */
-            since: string;
-            /** Until */
-            until: string;
-            /** Requests */
-            requests: number;
-            /** Image Requests */
-            image_requests: number;
-            /**
-             * Input Tokens
-             * @description Input tokens reported by TypeSafe, if available.
-             */
-            input_tokens: number | null;
-            /**
-             * Output Tokens
-             * @description Output tokens reported by TypeSafe, if available.
-             */
-            output_tokens: number | null;
-            /** Kept */
-            kept: number;
-            /** Errors */
-            errors: number;
-            /** Retries 429 */
-            retries_429: number;
-            /** By Source */
-            by_source: components["schemas"]["JevSourceUsage"][];
-            /** Recent Errors */
-            recent_errors: components["schemas"]["JevError"][];
         };
         /** Job */
         Job: {
@@ -1868,6 +1605,10 @@ export interface components {
             capture: string | null;
             /** Run Id */
             run_id: string | null;
+            /** Operation */
+            operation?: string | null;
+            /** Analysis Job Id */
+            analysis_job_id?: string | null;
             /** Error */
             error: string | null;
             /**
@@ -1888,10 +1629,51 @@ export interface components {
             /** Next Before Id */
             next_before_id: number | null;
         };
+        /** JobListItem */
+        JobListItem: {
+            /** Id */
+            id: string;
+            /** Target */
+            target: string;
+            /** Video Id */
+            video_id: string;
+            /** Level */
+            level: string;
+            /** Trigger */
+            trigger: string;
+            /** Status */
+            status: string;
+            /** Step */
+            step: string | null;
+            /** Progress */
+            progress: number;
+            /** Capture */
+            capture: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Operation */
+            operation?: string | null;
+            /** Analysis Job Id */
+            analysis_job_id?: string | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Video Title */
+            video_title?: string | null;
+        };
         /** JobPage */
         JobPage: {
             /** Items */
-            items: components["schemas"]["Job"][];
+            items: components["schemas"]["JobListItem"][];
             /** Total */
             total: number;
         };
@@ -1932,15 +1714,6 @@ export interface components {
             /** Origin */
             origin: ("settings" | "env") | null;
         };
-        /** LatestVideo */
-        LatestVideo: {
-            /** Id */
-            id: string;
-            /** Title */
-            title: string;
-            /** Published At */
-            published_at: string | null;
-        };
         /** LoginBody */
         LoginBody: {
             /** Username */
@@ -1961,7 +1734,7 @@ export interface components {
             collected_at: string;
             /** Collector */
             collector: string;
-            trigger: components["schemas"]["h4wk__evidence__models__Trigger"];
+            trigger: components["schemas"]["Trigger"];
             level: components["schemas"]["CollectLevel"];
             /** Tool Version */
             tool_version: string;
@@ -1979,19 +1752,25 @@ export interface components {
             /** Username */
             username: string;
         };
-        /** ModelRef */
-        ModelRef: {
-            /** Provider */
-            provider: string;
-            /** Model */
-            model: string;
-        };
         /** MonitorChannel */
         MonitorChannel: {
             /** Id */
             id: string;
             /** Active */
             active: boolean;
+            /** Title */
+            title?: string | null;
+            /** Handle */
+            handle?: string | null;
+            /** Avatar Url */
+            avatar_url?: string | null;
+            /** Subscriber Count */
+            subscriber_count?: number | null;
+            /**
+             * Workspace Videos
+             * @default 0
+             */
+            workspace_videos: number;
         };
         /** MonitorChannelDetail */
         MonitorChannelDetail: {
@@ -1999,6 +1778,25 @@ export interface components {
             id: string;
             /** Active */
             active: boolean;
+            /** Title */
+            title?: string | null;
+            /** Handle */
+            handle?: string | null;
+            /** Avatar Url */
+            avatar_url?: string | null;
+            /** Subscriber Count */
+            subscriber_count?: number | null;
+            /**
+             * Workspace Videos
+             * @default 0
+             */
+            workspace_videos: number;
+            /** Description */
+            description?: string | null;
+            /** Joined At */
+            joined_at?: string | null;
+            /** Metadata Source */
+            metadata_source?: string | null;
             /** Schedules */
             schedules: components["schemas"]["MonitorSchedule"][];
             subscribers: components["schemas"]["MonitorSubscribers"] | null;
@@ -2009,6 +1807,22 @@ export interface components {
             items: components["schemas"]["MonitorChannel"][];
             /** Total */
             total: number;
+        };
+        /** MonitorCommentQueue */
+        MonitorCommentQueue: {
+            /** Pending */
+            pending: number;
+            /**
+             * Provider State
+             * @enum {string}
+             */
+            provider_state: "ready" | "disabled" | "paused";
+            /** Last Processed At */
+            last_processed_at: string | null;
+            /** Last Error At */
+            last_error_at: string | null;
+            /** Last Error */
+            last_error: string | null;
         };
         /** MonitorIntervalBody */
         MonitorIntervalBody: {
@@ -2038,16 +1852,27 @@ export interface components {
             /** Observed At */
             observed_at: string;
         };
-        /** Occurrence */
-        Occurrence: {
-            /** Segment Id */
-            segment_id: string;
-            /** Start */
-            start: number;
-            /** End */
-            end: number;
-            /** Frame */
-            frame?: string | null;
+        /** MonitorVideo */
+        MonitorVideo: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Published At */
+            published_at: string | null;
+            /** Statistics */
+            statistics: {
+                [key: string]: components["schemas"]["MonitorSubscribers"];
+            };
+            /** Alert Status */
+            alert_status?: ("pending" | "confirmed" | "false_positive" | "needs_evidence") | null;
+        };
+        /** MonitorVideoPage */
+        MonitorVideoPage: {
+            /** Items */
+            items: components["schemas"]["MonitorVideo"][];
+            /** Total */
+            total: number;
         };
         /** OcrEvidence */
         OcrEvidence: {
@@ -2095,29 +1920,8 @@ export interface components {
             provider: "onejev" | "jev";
             /** Enabled */
             enabled: boolean;
-            /** Model */
-            model: string;
             /** Endpoint */
             endpoint: string;
-            /** Images */
-            images: boolean;
-        };
-        /** QueueItem */
-        QueueItem: {
-            finding: components["schemas"]["Finding"];
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "unreviewed" | "confirmed" | "rejected" | "needs_info";
-            video: components["schemas"]["VideoRef"];
-            /** Decisions */
-            decisions: components["schemas"]["ReviewDecision"][];
-        };
-        /** ReanalyzeBody */
-        ReanalyzeBody: {
-            /** Video Ids */
-            video_ids?: string[] | null;
         };
         /** RefCounts */
         RefCounts: {
@@ -2144,27 +1948,6 @@ export interface components {
             /** Url */
             url: string;
         };
-        /** ReviewDecision */
-        ReviewDecision: {
-            /** Finding Id */
-            finding_id: string;
-            /** Run Id */
-            run_id: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "confirmed" | "rejected" | "needs_info";
-            /** By */
-            by: string;
-            /** At */
-            at: string;
-            /**
-             * Note
-             * @default
-             */
-            note: string;
-        };
         /** RunAnalysisView */
         RunAnalysisView: {
             /** Run Id */
@@ -2173,6 +1956,8 @@ export interface components {
             findings: components["schemas"]["AnalysisFinding"][];
             /** Question Version */
             question_version: string;
+            /** Finding Keys */
+            finding_keys: string[];
         };
         /** RunComparison */
         RunComparison: {
@@ -2218,6 +2003,11 @@ export interface components {
             before: components["schemas"]["AnalysisFinding"] | null;
             after: components["schemas"]["AnalysisFinding"] | null;
         };
+        /** SavedMedia */
+        SavedMedia: {
+            evidence: components["schemas"]["RunEvidence"];
+            speech_to_text: components["schemas"]["Transcript"] | null;
+        };
         /** Segment */
         Segment: {
             /** Id */
@@ -2242,29 +2032,6 @@ export interface components {
              */
             frames: components["schemas"]["Frame"][];
         };
-        /**
-         * Severity
-         * @enum {string}
-         */
-        Severity: "low" | "medium" | "high";
-        /** SeverityCounts */
-        SeverityCounts: {
-            /**
-             * High
-             * @default 0
-             */
-            high: number;
-            /**
-             * Medium
-             * @default 0
-             */
-            medium: number;
-            /**
-             * Low
-             * @default 0
-             */
-            low: number;
-        };
         /** SourceCall */
         SourceCall: {
             /** Provider */
@@ -2280,6 +2047,8 @@ export interface components {
             error?: string | null;
             /** Version */
             version?: string | null;
+            /** Comments Complete */
+            comments_complete?: boolean | null;
         };
         /** SourceInfo */
         SourceInfo: {
@@ -2310,13 +2079,7 @@ export interface components {
             last_error: string | null;
             /** Last Error At */
             last_error_at: string | null;
-            usage: components["schemas"]["SourceUsage"] | null;
         };
-        /**
-         * SourceKind
-         * @enum {string}
-         */
-        SourceKind: "speech" | "ocr" | "visual" | "title" | "description" | "thumbnail" | "comment";
         /** SourcePatch */
         SourcePatch: {
             /** Enabled */
@@ -2329,20 +2092,6 @@ export interface components {
          * @enum {string}
          */
         SourceStatus: "ok" | "failed" | "blocked" | "quota_exceeded" | "not_found" | "unsupported" | "disabled" | "suspended" | "no_source";
-        /** SourceUsage */
-        SourceUsage: {
-            /** Used */
-            used: number;
-            /** Limit */
-            limit: number;
-            /**
-             * Period
-             * @enum {string}
-             */
-            period: "day" | "month";
-            /** Resets At */
-            resets_at: string | null;
-        };
         /** SourcesSettings */
         SourcesSettings: {
             /** Sources */
@@ -2383,29 +2132,6 @@ export interface components {
             start: number;
             /** End */
             end: number;
-        };
-        /** StatusCounts */
-        StatusCounts: {
-            /**
-             * Unreviewed
-             * @default 0
-             */
-            unreviewed: number;
-            /**
-             * Confirmed
-             * @default 0
-             */
-            confirmed: number;
-            /**
-             * Rejected
-             * @default 0
-             */
-            rejected: number;
-            /**
-             * Needs Info
-             * @default 0
-             */
-            needs_info: number;
         };
         /** TestResult */
         TestResult: {
@@ -2451,18 +2177,6 @@ export interface components {
              */
             segments: components["schemas"]["Segment"][];
         };
-        /** TopVideo */
-        TopVideo: {
-            /** Id */
-            id: string;
-            /** Title */
-            title: string | null;
-            /** Channel */
-            channel: string | null;
-            /** Score */
-            score: number;
-            findings: components["schemas"]["SeverityCounts"];
-        };
         /** Transcript */
         Transcript: {
             kind: components["schemas"]["TranscriptKind"];
@@ -2485,12 +2199,17 @@ export interface components {
             /** Text */
             text: string;
         };
-        /** Usage */
-        Usage: {
-            /** Used */
-            used: number;
-            /** Limit */
-            limit: number;
+        /** Trigger */
+        Trigger: {
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "manual" | "watchlist";
+            /** Watch Item */
+            watch_item?: string | null;
+            /** Event */
+            event?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -2514,11 +2233,6 @@ export interface components {
             /** Files */
             files: components["schemas"]["FileResult"][];
         };
-        /**
-         * Via
-         * @enum {string}
-         */
-        Via: "speech" | "ocr" | "title" | "description" | "comment" | "thumbnail" | "face" | "ref_image";
         /** Video */
         Video: {
             /** Id */
@@ -2551,6 +2265,8 @@ export interface components {
             comment_count?: number | null;
             /** Dislike Count */
             dislike_count?: number | null;
+            /** Share Count */
+            share_count?: number | null;
             /** Availability */
             availability?: string | null;
             /**
@@ -2559,254 +2275,12 @@ export interface components {
              */
             is_live: boolean;
         };
-        /** VideoDecisionBody */
-        VideoDecisionBody: {
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "confirmed" | "rejected" | "needs_info";
-            /**
-             * Note
-             * @default
-             */
-            note: string;
-            /** Run Id */
-            run_id: string;
-        };
         /** VideoDetail */
         VideoDetail: {
             video: components["schemas"]["Video"];
             channel: components["schemas"]["Channel"] | null;
             /** Captures */
             captures: components["schemas"]["CaptureSummary"][];
-        };
-        /** VideoQueueItem */
-        VideoQueueItem: {
-            video: components["schemas"]["VideoRef"];
-            /** Capture */
-            capture: string;
-            /** Run Id */
-            run_id: string;
-            verdict: components["schemas"]["VideoVerdict"];
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "unreviewed" | "confirmed" | "rejected" | "needs_info";
-            /** Finding Count */
-            finding_count: number;
-            /** Decisions */
-            decisions: components["schemas"]["VideoReviewDecision"][];
-        };
-        /** VideoRef */
-        VideoRef: {
-            /** Id */
-            id: string;
-            /** Title */
-            title?: string | null;
-            /** Channel */
-            channel?: string | null;
-            /** View Count */
-            view_count?: number | null;
-        };
-        /** VideoReviewDecision */
-        VideoReviewDecision: {
-            /** Video Id */
-            video_id: string;
-            /** Run Id */
-            run_id: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "confirmed" | "rejected" | "needs_info";
-            /** By */
-            by: string;
-            /** At */
-            at: string;
-            /**
-             * Note
-             * @default
-             */
-            note: string;
-        };
-        /** VideoSummary */
-        VideoSummary: {
-            /** Id */
-            id: string;
-            /** Title */
-            title: string;
-            /** Channel */
-            channel: string | null;
-            /** Published At */
-            published_at: string | null;
-            /** View Count */
-            view_count: number | null;
-            findings: components["schemas"]["SeverityCounts"];
-            /** Latest Capture */
-            latest_capture: string;
-        };
-        /** VideoVerdict */
-        VideoVerdict: {
-            /**
-             * Violation
-             * @enum {string}
-             */
-            violation: "yes" | "no" | "uncertain";
-            /**
-             * Categories
-             * @default []
-             */
-            categories: components["schemas"]["Category"][];
-            severity?: components["schemas"]["Severity"] | null;
-            confidence: components["schemas"]["Confidence"];
-            /**
-             * Summary
-             * @default
-             */
-            summary: string;
-            /**
-             * Finding Ids
-             * @default []
-             */
-            finding_ids: string[];
-            /** Run Id */
-            run_id: string;
-            /** Video Id */
-            video_id: string;
-            /** Capture */
-            capture: string;
-            /** At */
-            at: string;
-        };
-        /** VideoVerdictDetail */
-        VideoVerdictDetail: {
-            verdict: components["schemas"]["VideoVerdict"];
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "unreviewed" | "confirmed" | "rejected" | "needs_info";
-            /** Decisions */
-            decisions: components["schemas"]["VideoReviewDecision"][];
-            /** Findings */
-            findings: components["schemas"]["Finding"][];
-        };
-        /** WatchCreate */
-        WatchCreate: {
-            /** Url */
-            url: string;
-            /** @default full */
-            level: components["schemas"]["CollectLevel"];
-        };
-        /** WatchItem */
-        WatchItem: {
-            /** Id */
-            id: string;
-            /** Channel Id */
-            channel_id: string;
-            /** Title */
-            title: string;
-            /** Handle */
-            handle: string | null;
-            /** Enabled */
-            enabled: boolean;
-            level: components["schemas"]["CollectLevel"];
-            /** Initialized */
-            initialized: boolean;
-            /** Last Checked At */
-            last_checked_at: string | null;
-            /** Last Error */
-            last_error: string | null;
-            latest_video: components["schemas"]["LatestVideo"] | null;
-            /** Collected Count */
-            collected_count: number;
-        };
-        /** WatchUpdate */
-        WatchUpdate: {
-            /** Enabled */
-            enabled?: boolean | null;
-            level?: components["schemas"]["CollectLevel"] | null;
-        };
-        /** WatchlistSettingsUpdate */
-        WatchlistSettingsUpdate: {
-            /** Check Interval Min */
-            check_interval_min?: number | null;
-            /** Initial Videos */
-            initial_videos?: number | null;
-            /** Threads Per Channel */
-            threads_per_channel?: number | null;
-        };
-        /** WatchlistSettingsView */
-        WatchlistSettingsView: {
-            /** Check Interval Min */
-            check_interval_min: number;
-            /** Initial Videos */
-            initial_videos: number;
-            /** Threads Per Channel */
-            threads_per_channel: number;
-            /** Worker Threads */
-            worker_threads: number;
-        };
-        /** Trigger */
-        h4wk__analysis__models__Trigger: {
-            via: components["schemas"]["Via"];
-            /** Segment Id */
-            segment_id?: string | null;
-            /** Comment Id */
-            comment_id?: string | null;
-            /** Frame */
-            frame?: string | null;
-            /** Bbox */
-            bbox?: [
-                number,
-                number,
-                number,
-                number
-            ] | null;
-            /** Score */
-            score?: number | null;
-        };
-        /** DecisionBody */
-        h4wk__api__alerts__DecisionBody: {
-            /** Expected Version */
-            expected_version: number;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "confirmed" | "false_positive" | "needs_evidence";
-            /**
-             * Note
-             * @default
-             */
-            note: string;
-        };
-        /** DecisionBody */
-        h4wk__api__review__DecisionBody: {
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "confirmed" | "rejected" | "needs_info";
-            /**
-             * Note
-             * @default
-             */
-            note: string;
-        };
-        /** Trigger */
-        h4wk__evidence__models__Trigger: {
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "manual" | "watchlist";
-            /** Watch Item */
-            watch_item?: string | null;
-            /** Event */
-            event?: string | null;
         };
     };
     responses: never;
@@ -2894,6 +2368,7 @@ export interface operations {
                 severity?: ("low" | "medium" | "high" | "critical") | null;
                 offset?: number;
                 limit?: number;
+                sort?: "priority" | "newest" | "recent";
             };
             header?: never;
             path?: never;
@@ -2959,6 +2434,37 @@ export interface operations {
             };
         };
     };
+    preview_api_alerts__video_id__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertPreview"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     decide_api_alerts__video_id__decisions_post: {
         parameters: {
             query?: never;
@@ -2970,7 +2476,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["h4wk__api__alerts__DecisionBody"];
+                "application/json": components["schemas"]["DecisionBody"];
             };
         };
         responses: {
@@ -3321,39 +2827,6 @@ export interface operations {
             };
         };
     };
-    reanalyze_api_reanalyze_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReanalyzeBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Job"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_jobs_api_jobs_get: {
         parameters: {
             query?: never;
@@ -3480,10 +2953,13 @@ export interface operations {
             };
         };
     };
-    findings_api_findings_get: {
+    list_monitor_videos_api_monitor_videos_get: {
         parameters: {
             query?: {
-                latest_only?: boolean;
+                channel_id?: string | null;
+                q?: string;
+                offset?: number;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -3497,7 +2973,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Finding"][];
+                    "application/json": components["schemas"]["MonitorVideoPage"];
                 };
             };
             /** @description Validation Error */
@@ -3511,10 +2987,60 @@ export interface operations {
             };
         };
     };
+    video_thumbnail_api_monitor_videos__video_id__thumbnail_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_monitor_comment_queue_api_monitor_comment_queue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorCommentQueue"];
+                };
+            };
+        };
+    };
     list_monitor_channels_api_monitor_channels_get: {
         parameters: {
             query?: {
                 scope?: "monitored" | "archived";
+                q?: string;
                 offset?: number;
                 limit?: number;
             };
@@ -3700,256 +3226,6 @@ export interface operations {
             };
         };
     };
-    review_queue_api_review_queue_get: {
-        parameters: {
-            query?: {
-                video?: string | null;
-                source_kind?: components["schemas"]["SourceKind"] | null;
-                status?: ("unreviewed" | "confirmed" | "rejected" | "needs_info") | null;
-                latest_only?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["QueueItem"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    finding_decisions_api_findings__finding_id__decisions_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                finding_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReviewDecision"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    decide_api_findings__finding_id__decision_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                finding_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["h4wk__api__review__DecisionBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReviewDecision"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    video_queue_api_review_videos_get: {
-        parameters: {
-            query?: {
-                status?: ("unreviewed" | "confirmed" | "rejected" | "needs_info") | null;
-                latest_only?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VideoQueueItem"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    video_verdict_api_videos__video_id__verdict_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                video_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VideoVerdictDetail"];
-                };
-            };
-            /** @description Verdict not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    decide_video_api_videos__video_id__decision_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                video_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["VideoDecisionBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VideoReviewDecision"];
-                };
-            };
-            /** @description Verdict not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Verdict changed */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_videos_api_videos_get: {
-        parameters: {
-            query?: {
-                latest_only?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VideoSummary"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_video_api_videos__video_id__get: {
         parameters: {
             query?: never;
@@ -4080,10 +3356,49 @@ export interface operations {
             };
         };
     };
+    get_comment_evidence_api_videos__video_id__comment_evidence_get: {
+        parameters: {
+            query: {
+                evidence_video_id: string;
+                comment_id: string;
+                version: string;
+                kind: string;
+                parent_id?: string | null;
+                parent_version?: number | null;
+            };
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentEvidence"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_media_api_videos__video_id__media_get: {
         parameters: {
             query?: {
                 capture?: string | null;
+                original?: boolean;
             };
             header?: never;
             path: {
@@ -4330,6 +3645,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_saved_media_api_video_catalog__video_id__media_evidence_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMedia"] | null;
+                };
             };
             /** @description Validation Error */
             422: {
@@ -4611,185 +3957,6 @@ export interface operations {
             };
         };
     };
-    list_watchlist_api_watchlist_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WatchItem"][];
-                };
-            };
-        };
-    };
-    add_watch_api_watchlist_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WatchCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WatchItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_watch_api_watchlist__item_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                item_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_watch_api_watchlist__item_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                item_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WatchUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WatchItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    check_now_api_watchlist__item_id__check_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                item_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CheckResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_events_api_events_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Event"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     alert_dashboard_api_dashboard_alerts_get: {
         parameters: {
             query?: never;
@@ -4812,9 +3979,7 @@ export interface operations {
     };
     dashboard_api_dashboard_get: {
         parameters: {
-            query?: {
-                latest_only?: boolean;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -4828,15 +3993,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Dashboard"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -5106,59 +4262,6 @@ export interface operations {
             };
         };
     };
-    get_watchlist_settings_api_settings_watchlist_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WatchlistSettingsView"];
-                };
-            };
-        };
-    };
-    put_watchlist_settings_api_settings_watchlist_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WatchlistSettingsUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WatchlistSettingsView"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_jev_api_settings_jev_get: {
         parameters: {
             query?: never;
@@ -5232,57 +4335,6 @@ export interface operations {
             };
         };
     };
-    jev_usage_api_settings_jev_usage_get: {
-        parameters: {
-            query?: {
-                period?: "today" | "7d" | "30d";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JevUsage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    test_jev_api_settings_jev_test_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JevTestResult"];
-                };
-            };
-        };
-    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -5302,6 +4354,13 @@ export interface operations {
                         [key: string]: string;
                     };
                 };
+            };
+            /** @description Background worker stopped */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

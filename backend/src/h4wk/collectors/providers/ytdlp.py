@@ -80,6 +80,8 @@ def video_from_info(info: dict[str, Any]) -> Video:
         view_count=info.get("view_count"),
         like_count=info.get("like_count"),
         comment_count=info.get("comment_count"),
+        dislike_count=info.get("dislike_count"),
+        share_count=info.get("share_count"),
         availability=info.get("availability"),
         is_live=info.get("live_status") == "is_live",
     )

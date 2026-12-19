@@ -116,11 +116,24 @@ def test_recapture_points_to_previous(captures_dir: Path) -> None:
     assert m.previous_capture == "20261119T090000"
 
 
-def test_failed_finalize_leaves_no_capture(captures_dir: Path) -> None:
-    _capture(captures_dir, T1)
-    with pytest.raises(FileExistsError):
-        _capture(captures_dir, T1)
-    assert [p.name for p in captures_dir.iterdir()] == ["20261119T090000"]
+def test_same_second_captures_are_both_saved(captures_dir: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(2) as pool:
+        first, second = sorted(pool.map(lambda _: _capture(captures_dir, T1), range(2)))
+    assert first.name == "20261119T090000"
+    assert second.name == "20261119T090001"
+    manifest = Manifest.model_validate_json((second / "manifest.json").read_bytes())
+    assert manifest.previous_capture == first.name
+    assert manifest.collected_at == T1
+
+
+def test_older_capture_published_late_keeps_real_time(captures_dir: Path) -> None:
+    first = _capture(captures_dir, T2)
+    second = _capture(captures_dir, T1)
+    assert second.name > first.name
+    manifest = Manifest.model_validate_json((second / "manifest.json").read_bytes())
+    assert manifest.previous_capture == first.name and manifest.collected_at == T1
 
 
 def test_sample_capture_verifies_ok() -> None:

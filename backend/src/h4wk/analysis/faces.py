@@ -4,7 +4,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
-from h4wk.analysis import refimages
 from h4wk.core.config import data_dir
 
 MODELS = (
@@ -87,10 +86,3 @@ def match_faces(images, refs, threshold=0.363):
                 if score >= threshold:
                     matches.append((entity, file, bbox, min(1.0, float(score))))
     return matches
-
-
-def to_hits(matches, timeline, frame_times):
-    return [
-        hit.model_copy(update={"via": "face"})
-        for hit in refimages.to_hits(matches, timeline, frame_times)
-    ]

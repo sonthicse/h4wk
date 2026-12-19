@@ -23,6 +23,7 @@ class Entity(Contract):
     aliases: list[str] = []
     abbreviations: list[str] = []
     description: str | None = None
+    kind: Literal["person", "organization"] | None = None
 
 
 def _unique_ids(items: list[Entity]) -> list[Entity]:
@@ -68,6 +69,7 @@ def add_entity(
     aliases: list[str],
     abbreviations: list[str],
     description: str | None = None,
+    kind: Literal["person", "organization"] | None = None,
 ) -> Entity:
     session.connection().exec_driver_sql("BEGIN IMMEDIATE")
     try:
@@ -79,6 +81,7 @@ def add_entity(
             aliases=aliases,
             abbreviations=abbreviations,
             description=description,
+            kind=kind,
         )
         session.add(EntityRow(id=entity.id, name=entity.name, data=entity.model_dump_json()))
         session.commit()

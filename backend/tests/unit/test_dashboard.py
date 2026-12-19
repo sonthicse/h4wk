@@ -8,7 +8,6 @@ from sqlmodel import Session
 
 from h4wk.alerts.service import FindingInput, apply, decide, mark
 from h4wk.analysis.models import Finding
-from h4wk.collectors.providers import supadata
 from h4wk.core.db import finding_row, get_engine
 from h4wk.jobs import pipeline
 
@@ -36,6 +35,7 @@ def test_alert_dashboard(client: TestClient) -> None:
     path = "/api/dashboard/alerts"
     assert client.get(path).json() == {
         "pending": 0,
+        "by_status": {"pending": 0, "confirmed": 0, "false_positive": 0, "needs_evidence": 0},
         "by_severity": {"low": 0, "medium": 0, "high": 0, "critical": 0},
     }
 
@@ -60,48 +60,77 @@ def test_alert_dashboard(client: TestClient) -> None:
     apply("withdrawn", [], 1, True)
     assert client.get(path).json() == {
         "pending": 2,
+        "by_status": {"pending": 2, "confirmed": 1, "false_positive": 0, "needs_evidence": 0},
         "by_severity": {"low": 0, "medium": 0, "high": 1, "critical": 1},
     }
 
 
 def test_dashboard_counts_match_index(client: TestClient, sample) -> None:
-    client.post(
-        f"/api/findings/{sample[0].id}/decision", json={"status": "rejected", "note": "sai"}
-    )
+    catalog = pipeline.RunCatalog(get_engine(), pipeline.data_dir())
+    catalog.register_capture(pipeline.data_dir() / "videos/h4wkDemo001/captures/20261118T160000")
     d = client.get("/api/dashboard").json()
     assert d["video_count"] == 1 and d["capture_count"] == 1 and d["channel_count"] == 0
-    assert sum(d["findings_by_severity"].values()) == len(sample)
-    assert d["findings_by_status"]["rejected"] == 1
-    assert d["findings_by_status"]["unreviewed"] == len(sample) - 1
     assert len(d["activity"]) == 14
-    top = d["top_video"]
-    assert top["id"] == "h4wkDemo001" and top["title"]
-    weights = {"high": 3, "medium": 2, "low": 1}
-    assert top["score"] == sum(weights[f.severity] for f in sample[1:])
+    assert d["video_status"] == {
+        "with_alert": 0,
+        "no_findings": 0,
+        "incomplete": 0,
+        "not_analyzed": 1,
+    }
+    assert d["running_jobs"] == 0
+    assert d["featured_video"]["id"] == "h4wkDemo001"
+    assert d["featured_video"]["title"] != "h4wkDemo001"
+    assert d["featured_video"]["preview_url"].startswith("/api/videos/h4wkDemo001/")
+    assert d["featured_video"]["media_height"] == 360
+    media = client.get(d["featured_video"]["media_url"], headers={"Range": "bytes=0-15"})
+    assert media.status_code == 206 and len(media.content) == 16
+    assert d["coverage"] == {"timeline": 0, "speech_to_text": 0, "ocr": 0}
+
+
+def test_featured_prefers_saved_video_over_newer_metadata(client: TestClient, sample, data_dir):
+    from datetime import datetime
+
+    from h4wk.collectors.models import Normalized, Video
+    from h4wk.core.types import VN_TZ
+    from h4wk.evidence.models import Trigger
+    from h4wk.evidence.writer import CaptureWriter
+
+    catalog = pipeline.RunCatalog(get_engine(), data_dir)
+    catalog.register_capture(data_dir / "videos/h4wkDemo001/captures/20261118T160000")
+    for video_id in ("h4wkDemo001", "newest"):
+        path = CaptureWriter(
+            data_dir / "videos" / video_id / "captures",
+            source_url="https://example.org",
+            collector="system:test",
+            trigger=Trigger(type="manual"),
+            level="full",
+            now=datetime(2026, 11, 19, tzinfo=VN_TZ),
+        ).finalize(
+            Normalized(
+                schema="h4wk.normalized/1",
+                video=Video(id=video_id, channel_id="channel", title=video_id),
+            ),
+            [],
+        )
+        catalog.register_capture(path)
+    featured = client.get("/api/dashboard").json()["featured_video"]
+    assert featured["id"] == "h4wkDemo001"
+    assert "capture=20261118T160000" in featured["media_url"]
+
+
+def test_dashboard_counts_finished_collect_analysis(client: TestClient) -> None:
+    job = pipeline.create_job("fixture", "vid", "full", False, "user:test")
+    pipeline._update(job.id, status="done", step="analyze", run_id="r_fixture")
+    current_day = client.get("/api/dashboard").json()["activity"][-1]
+    assert current_day["analyzed"] == 1
 
 
 def test_empty_dashboard(client: TestClient) -> None:
     d = client.get("/api/dashboard").json()
-    assert d["video_count"] == 0 and d["top_video"] is None
-    assert d["youtube_quota"] == {"used": 0, "limit": 10000}
-    assert d["supadata_credits"] is None
+    assert (d["channel_count"], d["video_count"], d["capture_count"]) == (0, 0, 0)
+    assert all(day["captures"] == day["analyzed"] == 0 for day in d["activity"])
+    assert not {"youtube_quota", "supadata_credits", "jev_usage"}.intersection(d)
 
 
-def test_dashboard_shows_supadata_credits(client: TestClient, monkeypatch) -> None:
-    monkeypatch.setattr(supadata, "credits_usage", lambda: supadata.CreditUsage(37, 100, "Free"))
-    assert client.get("/api/dashboard").json()["supadata_credits"] == {"used": 37, "limit": 100}
-
-
-def test_events_have_titles_findings_error_and_review(client: TestClient, sample) -> None:
-    done = pipeline.create_job("u", "h4wkDemo001", "full", False, "user:thi")
-    done = pipeline._update(done.id, status="done", run_id=RUN)
-    pipeline._event(done, "job_done", "x")
-    failed = pipeline.create_job("u", "h4wkDemo001", "full", False, "user:thi")
-    pipeline._fail(failed.id, "match", RuntimeError("no AI provider available"))
-    client.post(f"/api/findings/{sample[0].id}/decision", json={"status": "confirmed"})
-    ev = client.get("/api/events").json()
-    assert [e["kind"] for e in ev] == ["review", "job_failed", "job_done"]
-    review, fail, ok = ev
-    assert ok["findings"] == len(sample) and ok["video_title"] and ok["job"]["status"] == "done"
-    assert "no AI provider" in fail["error"] and fail["findings"] is None
-    assert "confirmed" in review["message"] and review["video_id"] == "h4wkDemo001"
+def test_legacy_event_feed_is_retired(client: TestClient) -> None:
+    assert client.get("/api/events").status_code == 404

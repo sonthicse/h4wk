@@ -6,7 +6,7 @@ from sqlalchemy import text
 
 from h4wk.alerts import service
 from h4wk.analysis.models import AnalysisEvidence, AnalysisFinding, AnalysisResult
-from h4wk.collectors.models import Normalized, Video
+from h4wk.collectors.models import Comment, Normalized, Video
 from h4wk.core.db import get_engine
 from h4wk.core.types import VN_TZ
 from h4wk.evidence.catalog import Changed, RunCatalog
@@ -31,6 +31,10 @@ def catalog(tmp_path):
         Normalized(
             schema="h4wk.normalized/1",
             video=Video(id="v1", channel_id="c", title="title"),
+            comments=[
+                Comment(id="p", text="Bình luận cha"),
+                Comment(id="c", text="Trích dẫn trong bản thu", parent_id="p"),
+            ],
         ),
         [],
     )
@@ -48,7 +52,13 @@ def result(run_id):
 
 
 def test_apply_run_uses_snapshot_quote_for_comment_finding(catalog, monkeypatch):
+    from h4wk.api import videos
+    from h4wk.jobs.comment_analysis import process_one
+    from h4wk.monitor.comments import CommentPage, MonitorComments
+
     monkeypatch.setattr(service, "get_engine", lambda: catalog.engine)
+    monkeypatch.setattr(videos, "get_engine", lambda: catalog.engine)
+    monkeypatch.setattr(videos, "data_dir", lambda: catalog.root)
     run_id = "r_comment"
     version = start(catalog, run_id)
     (catalog.root / f"videos/v1/runs/{run_id}").mkdir(parents=True)
@@ -77,6 +87,25 @@ def test_apply_run_uses_snapshot_quote_for_comment_finding(catalog, monkeypatch)
     stored = service.detail("v1").findings[0]
     assert stored.key == finding.key
     assert stored.finding.quote == "Trích dẫn trong bản thu"
+    assert stored.finding.comment_ref == service.CommentRef(
+        video_id="v1", comment_id="c", version=run_id, kind="run"
+    )
+    evidence = videos.get_comment_evidence("v1", "v1", "c", run_id, "run")
+    assert evidence.comment.text == stored.finding.quote
+    assert evidence.parent.text == "Bình luận cha"
+    assert evidence.historical
+    with pytest.raises(videos.HTTPException) as missing:
+        videos.get_comment_evidence("v2", "v2", "c", run_id, "run")
+    assert missing.value.status_code == 404
+    monitor = MonitorComments(catalog.engine)
+    monitor.ingest(
+        CommentPage("v1", "fixture", "all", True, [evidence.comment]),
+        datetime(2025, 1, 1, tzinfo=VN_TZ),
+    )
+    assert process_one(monitor, lambda claim: [finding])
+    (merged,) = service.detail("v1").findings
+    assert merged.key == stored.key
+    assert merged.finding.comment_ref.kind == "monitor"
 
 
 def test_publish_restart_apply_stale_discard_and_integrity(catalog, monkeypatch):

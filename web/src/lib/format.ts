@@ -22,3 +22,11 @@ export function formatVnDateTime(iso: string) {
 export function formatVnTime(iso: string) {
   return new Date(iso).toLocaleTimeString('en-GB', { timeZone: TZ })
 }
+
+const publicationTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: TZ, dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23',
+})
+
+export function formatPublicationTime(iso: string) {
+  return `${publicationTime.format(new Date(iso))} (UTC+7)`
+}

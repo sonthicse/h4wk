@@ -18,7 +18,6 @@ class Provider:
     endpoint: str = ""
     enabled: bool = True
     paused: bool = False
-    images: bool = False
     secret: str | None = field(default=None, repr=False)
 
 
@@ -34,25 +33,29 @@ class ProviderFailure(Exception):
     def __init__(self, attempts):
         super().__init__("No AI provider succeeded")
         self.attempts = attempts
+        self.completed_calls: list[dict] = []
 
 
 def _local_url(endpoint):
     url = urlsplit(endpoint)
     if url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password:
         raise ValueError("Invalid OneJev endpoint")
-    if url.query or url.fragment or url.port == 8000:
+    if url.query or url.fragment:
         raise ValueError("Invalid OneJev endpoint")
+    if url.path != "/v1/systemone":
+        raise ValueError("OneJev endpoint must end with /v1/systemone")
+    port = url.port
     if url.hostname != "localhost":
         try:
             addresses = [ipaddress.ip_address(url.hostname)]
         except ValueError:
             addresses = [
                 ipaddress.ip_address(a[4][0])
-                for a in socket.getaddrinfo(url.hostname, url.port or 80, type=socket.SOCK_STREAM)
+                for a in socket.getaddrinfo(url.hostname, port or 80, type=socket.SOCK_STREAM)
             ]
         if not addresses or any(not (a.is_private or a.is_loopback) for a in addresses):
             raise ValueError("OneJev endpoint must be local or LAN")
-    return endpoint.rstrip("/") + "/v1/systemone"
+    return endpoint
 
 
 def _validate(reply, questions):
@@ -110,13 +113,13 @@ def _usage(reply):
     }
 
 
-def ask(providers, state, questions, *, images=(), client=None, retries=2):
+def ask(providers, state, questions, *, images=(), client=None, retries=2, timeout=60):
     attempts = []
     own_client = client is None
-    client = client or httpx2.Client(timeout=60, follow_redirects=False)
+    client = client or httpx2.Client(timeout=timeout, follow_redirects=False)
     try:
         for provider in providers:
-            if not provider.enabled or provider.paused or (images and not provider.images):
+            if not provider.enabled or provider.paused:
                 continue
             started = time.monotonic()
             record = {
@@ -202,8 +205,12 @@ def ask(providers, state, questions, *, images=(), client=None, retries=2):
                         if usage is not None:
                             record["usage"] = usage
                         return Result(reply, provider.provider, reply.get("model"), attempts)
-                    except httpx2.TransportError:
-                        call["error"] = "AI connection failed"
+                    except httpx2.TransportError as exc:
+                        call["error"] = (
+                            "AI request timed out"
+                            if isinstance(exc, httpx2.TimeoutException)
+                            else "AI connection failed"
+                        )
                         if attempt < limit:
                             continue
                         raise

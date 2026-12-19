@@ -7,20 +7,13 @@ import AlertsPage from '@/pages/AlertsPage'
 import CapturePage from '@/pages/CapturePage'
 import DashboardPage from '@/pages/DashboardPage'
 import EntitiesPage from '@/pages/EntitiesPage'
-import FindingsPage from '@/pages/FindingsPage'
 import LoginPage from '@/pages/LoginPage'
 import JobsPage from '@/pages/JobsPage'
 import MonitorPage from '@/pages/MonitorPage'
-import FindingReviewPage from '@/pages/FindingReviewPage'
-import ReviewQueuePage from '@/pages/ReviewQueuePage'
 import AIProvidersPage from '@/pages/settings/AIProvidersPage'
-import JevPage from '@/pages/settings/JevPage'
 import SettingsLayout from '@/pages/settings/SettingsLayout'
 import SourcesPage from '@/pages/settings/SourcesPage'
-import WatchlistSettingsPage from '@/pages/settings/WatchlistSettingsPage'
 import VideoDetailPage from '@/pages/VideoDetailPage'
-import VideosPage from '@/pages/VideosPage'
-import WatchlistPage from '@/pages/WatchlistPage'
 
 function onError(error: Error, queryKey?: readonly unknown[]) {
   if (error instanceof UnauthorizedError && queryKey?.[0] !== 'me') {
@@ -45,20 +38,16 @@ export default function App() {
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/alerts" element={<AlertsPage />} />
               <Route path="/jobs" element={<JobsPage />} />
-              <Route path="/findings" element={<FindingsPage />} />
-              <Route path="/review" element={<ReviewQueuePage />} />
-              <Route path="/review/findings" element={<FindingReviewPage />} />
               <Route path="/monitor" element={<MonitorPage />} />
-              <Route path="/watchlist" element={<WatchlistPage />} />
               <Route path="/entities" element={<EntitiesPage />} />
-              <Route path="/videos" element={<VideosPage />} />
+              <Route path="/videos" element={<Navigate to="/monitor" replace />} />
+              <Route path="/findings" element={<Navigate to="/alerts" replace />} />
               <Route path="/videos/:videoId" element={<VideoDetailPage />} />
               <Route path="/videos/:videoId/captures/:captureId" element={<CapturePage />} />
               <Route path="/settings" element={<SettingsLayout />}>
                 <Route index element={<Navigate to="sources" replace />} />
                 <Route path="sources" element={<SourcesPage />} />
-                <Route path="jev" element={<JevPage />} />
-                <Route path="watchlist" element={<WatchlistSettingsPage />} />
+                <Route path="jev" element={<Navigate to="/settings/ai" replace />} />
                 <Route path="ai" element={<AIProvidersPage />} />
               </Route>
             </Route>

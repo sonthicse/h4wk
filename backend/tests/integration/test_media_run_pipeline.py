@@ -1,6 +1,9 @@
 import json
+import os
 import shutil
 from pathlib import Path
+
+import pytest
 
 from h4wk.collectors.models import Transcript
 from h4wk.core.types import TranscriptKind
@@ -16,7 +19,19 @@ class FakeWorker:
         return transcript
 
 
-def test_real_proxy_frames_and_mock_ocr(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "real_ocr",
+    [
+        False,
+        pytest.param(
+            True,
+            marks=pytest.mark.skipif(
+                os.getenv("H4WK_TEST_OCR") != "1", reason="Chạy model CUDA với H4WK_TEST_OCR=1"
+            ),
+        ),
+    ],
+)
+def test_real_proxy_frames_and_ocr(tmp_path, monkeypatch, real_ocr):
     cap = tmp_path / "video" / "captures" / "20261118T154530"
     cap.mkdir(parents=True)
     clip = Path(__file__).parents[1] / "fixtures" / "clips" / "corner-text.mp4"
@@ -47,7 +62,8 @@ def test_real_proxy_frames_and_mock_ocr(tmp_path, monkeypatch):
         ),
         encoding="utf-8",
     )
-    monkeypatch.setattr("h4wk.media.ocr._recognize", lambda paths: [[] for _ in paths])
+    if not real_ocr:
+        monkeypatch.setattr("h4wk.media.ocr._recognize", lambda paths: [[] for _ in paths])
     output = process_capture(cap, "r_test", worker=FakeWorker())
     assert (output / "proxy_720p.mp4").is_file()
     assert (output / "audio_16k.wav").is_file()
@@ -58,3 +74,7 @@ def test_real_proxy_frames_and_mock_ocr(tmp_path, monkeypatch):
     assert any(item["kind"] == "frame" for item in evidence["items"])
     timeline = json.loads((output / "timeline.json").read_text(encoding="utf-8"))
     assert any(segment["frames"] for segment in timeline["segments"])
+    if real_ocr:
+        assert any(
+            item["kind"] == "ocr" and "CHI TIẾT" in item["text"] for item in evidence["items"]
+        )

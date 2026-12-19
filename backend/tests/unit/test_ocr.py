@@ -46,6 +46,22 @@ def capture(tmp_path):
     return raw, derived
 
 
+def test_paddle_worker_uses_gpu(tmp_path, monkeypatch):
+    import io
+    import sys
+    from types import SimpleNamespace
+
+    def model(**kwargs):
+        assert kwargs["device"] == "gpu:0"
+        return SimpleNamespace()
+
+    monkeypatch.setitem(sys.modules, "paddleocr", SimpleNamespace(PaddleOCR=model))
+    monkeypatch.setattr(ocr._paddle_ocr, "model_dir", lambda *args: tmp_path)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("[]"))
+    monkeypatch.setattr(sys, "argv", ["ocr", str(tmp_path / "lines.jsonl")])
+    ocr._paddle_ocr.main()
+
+
 def test_process_keyframes_and_local_thumbnails(capture, monkeypatch):
     raw, derived = capture
 
@@ -75,10 +91,10 @@ def test_retry_keeps_previous_output(capture, monkeypatch):
     (raw / "thumb.png").write_bytes(SAMPLE.read_bytes() + b"metadata")
 
     def fail(paths):
-        raise RuntimeError("CPU failure")
+        raise RuntimeError("OCR failure")
 
     monkeypatch.setattr(ocr, "_recognize", fail)
-    with pytest.raises(RuntimeError, match="CPU failure"):
+    with pytest.raises(RuntimeError, match="OCR failure"):
         ocr.process_ocr(raw, derived)
     assert (derived / "ocr.json").read_bytes() == previous
 
@@ -95,7 +111,7 @@ def test_thumbnails_without_video(capture, monkeypatch):
     assert line.frame == "thumb.png" and line.t is None
 
 
-@pytest.mark.skipif(os.getenv("H4WK_TEST_OCR") != "1", reason="Chạy model CPU với H4WK_TEST_OCR=1")
+@pytest.mark.skipif(os.getenv("H4WK_TEST_OCR") != "1", reason="Chạy model CUDA với H4WK_TEST_OCR=1")
 def test_real_vietnamese_ocr(capture):
     lines = ocr.process_ocr(*capture)
     assert [(line.frame, line.t) for line in lines] == [

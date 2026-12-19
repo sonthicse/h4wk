@@ -18,14 +18,17 @@ from h4wk.analysis.models import (
     Finding,
     ReviewDecision,
 )
-from h4wk.api.alerts import DecisionBody, FindingBody
+from h4wk.api.alerts import AlertPreview, DecisionBody, FindingBody
 from h4wk.api.jobs import JobPage
 from h4wk.api.monitor import (
     MonitorChannel,
     MonitorChannelDetail,
     MonitorChannelPage,
+    MonitorCommentQueue,
     MonitorSchedule,
     MonitorSubscribers,
+    MonitorVideo,
+    MonitorVideoPage,
 )
 from h4wk.api.videos import CatalogCapture, CatalogDetail, CatalogPage, CatalogRun, CatalogVideo
 from h4wk.collectors.models import Cap, CollectLevel, Normalized, Video
@@ -36,6 +39,22 @@ from h4wk.core.entities import EntitiesConfig, Entity
 from h4wk.evidence.models import Manifest
 from h4wk.media.run import RunEvidence
 from h4wk.media.timeline import Timeline
+
+
+def test_capture_coverage_contract():
+    from h4wk.api.captures import CaptureCoverage
+    from h4wk.evidence.models import SourceCall
+
+    coverage = {"what": "video.comments", "status": "partial"}
+    source = {"what": "video.comments", "status": "ok", "provider": "fixture"}
+    assert CaptureCoverage.model_validate(coverage).status == "partial"
+    assert (
+        SourceCall.model_validate(source | {"comments_complete": False}).comments_complete is False
+    )
+    with pytest.raises(ValidationError, match="literal_error"):
+        CaptureCoverage.model_validate(coverage | {"status": "ok"})
+    with pytest.raises(ValidationError, match="bool_type"):
+        SourceCall.model_validate(source | {"comments_complete": "false"})
 
 
 def test_video_dislike_count_contract():
@@ -71,13 +90,14 @@ def test_video_catalog_contract():
         "base_version": 0,
         "model": "m",
         "question": "q",
+        "incomplete": False,
     }
     samples = [
         (CatalogVideo, video),
         (CatalogCapture, capture),
         (CatalogRun, run),
         (CatalogPage, {"items": [video]}),
-        (CatalogDetail, {"video": video, "captures": [capture], "runs": [run]}),
+        (CatalogDetail, {"video": video, "captures": [capture], "runs": [run], "latest_run": run}),
     ]
     for model, sample in samples:
         assert model.model_validate(sample)
@@ -86,7 +106,13 @@ def test_video_catalog_contract():
 
 
 def test_monitor_contracts():
-    channel = {"id": "UC123", "active": True}
+    channel = {
+        "id": "UC123",
+        "active": True,
+        "title": "Example",
+        "workspace_videos": 2,
+        "subscriber_count": 0,
+    }
     schedule = {
         "kind": "new_videos",
         "interval_seconds": 60,
@@ -95,7 +121,25 @@ def test_monitor_contracts():
     }
     subscribers = {"value": 0, "source": "youtube_api", "observed_at": schedule["next_at"]}
     detail = {**channel, "schedules": [schedule], "subscribers": subscribers}
+    video = {
+        "id": "v",
+        "title": "Title",
+        "published_at": None,
+        "statistics": {"view_count": subscribers},
+    }
+    queue = {
+        "pending": 0,
+        "provider_state": "disabled",
+        "last_processed_at": None,
+        "last_error_at": None,
+        "last_error": None,
+    }
+    with pytest.raises(ValidationError, match="literal_error"):
+        MonitorCommentQueue.model_validate({**queue, "provider_state": "unknown"})
     for model, sample in (
+        (MonitorCommentQueue, queue),
+        (MonitorVideo, video),
+        (MonitorVideoPage, {"items": [video], "total": 1}),
         (MonitorChannel, channel),
         (MonitorChannelPage, {"items": [channel], "total": 1}),
         (MonitorSchedule, schedule),
@@ -106,6 +150,10 @@ def test_monitor_contracts():
         assert model.model_validate(sample)
         with pytest.raises(ValidationError, match="extra_forbidden"):
             model.model_validate({**sample, "unexpected": True})
+    with pytest.raises(ValidationError, match="greater_than_equal"):
+        MonitorChannel.model_validate({**channel, "workspace_videos": -1})
+    with pytest.raises(ValidationError, match="literal_error"):
+        MonitorVideo.model_validate({**video, "alert_status": "unknown"})
     with pytest.raises(ValidationError, match="literal_error"):
         MonitorSchedule.model_validate({**schedule, "kind": "unknown"})
     with pytest.raises(ValidationError, match="greater_than_equal"):
@@ -115,8 +163,14 @@ def test_monitor_contracts():
 
 
 def test_alert_dashboard_contract():
-    sample = {"pending": 0, "by_severity": {"low": 0, "medium": 1, "high": 0, "critical": 0}}
+    sample = {
+        "pending": 0,
+        "by_severity": {"low": 0, "medium": 1, "high": 0, "critical": 0},
+        "by_status": {"pending": 0, "confirmed": 1, "false_positive": 0, "needs_evidence": 0},
+    }
     assert AlertDashboard.model_validate(sample)
+    with pytest.raises(ValidationError, match="literal_error"):
+        AlertDashboard.model_validate({**sample, "by_status": {"unknown": 1}})
     with pytest.raises(ValidationError, match="extra_forbidden"):
         AlertDashboard.model_validate({**sample, "extra": True})
     with pytest.raises(ValidationError, match="extra_forbidden"):
@@ -162,8 +216,26 @@ def test_analysis_contracts():
 
 
 def test_job_page_contract():
-    sample = {"items": [], "total": 0}
+    item = {
+        "id": "job",
+        "target": "target",
+        "video_id": "v",
+        "video_title": "Sample",
+        "level": "full",
+        "trigger": "manual",
+        "status": "queued",
+        "step": None,
+        "progress": 0,
+        "capture": None,
+        "run_id": None,
+        "error": None,
+        "created_at": "2026-12-18T12:00:00+07:00",
+        "updated_at": "2026-12-18T12:00:00+07:00",
+    }
+    sample = {"items": [item], "total": 1}
     assert JobPage.model_validate(sample)
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        JobPage.model_validate({**sample, "items": [{**item, "unexpected": True}]})
     with pytest.raises(ValidationError, match="extra_forbidden"):
         JobPage.model_validate({**sample, "unexpected": True})
     with pytest.raises(ValidationError, match="greater_than_equal"):
@@ -177,11 +249,11 @@ def test_ai_settings_contract():
         AISettings.model_validate({**sample, "key": "secret"})
     with pytest.raises(ValidationError, match="Both providers"):
         AISettings.model_validate({"providers": [sample["providers"][0]] * 2})
-    with pytest.raises(ValidationError, match="Invalid OneJev endpoint"):
+    with pytest.raises(ValidationError, match="OneJev URL"):
         AISettings.model_validate(
             {
                 "providers": [
-                    {**sample["providers"][0], "endpoint": "http://8.8.8.8:8001"},
+                    {**sample["providers"][0], "endpoint": "http://8.8.8.8:8001/v1/systemone"},
                     sample["providers"][1],
                 ]
             }
@@ -233,6 +305,13 @@ def test_alert_finding_contract():
     assert old.severity == "critical" and old.quote is None
     quoted = FindingInput(**sample, quote="Trích nguyên văn")
     assert quoted.quote == "Trích nguyên văn" and quoted.key == old.key
+    ref = {"video_id": "v1", "comment_id": "c1", "version": "1", "kind": "monitor"}
+    linked = FindingInput(**sample, comment_ref=ref)
+    assert linked.comment_ref.version == "1" and linked.key == old.key
+    with pytest.raises(ValidationError, match="Invalid Monitor comment version"):
+        FindingInput(**sample, comment_ref={**ref, "version": "0"})
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        FindingInput(**sample, comment_ref={**ref, "unexpected": True})
     with pytest.raises(ValidationError, match="string_type"):
         FindingInput(**sample, quote=123)
     with pytest.raises(ValidationError, match="extra_forbidden"):
@@ -251,6 +330,15 @@ def test_alert_finding_contract():
             {"video_id": "v", "version": 1, "status": "pending", "severity": None, "active": True},
         ),
         (AlertPage, {"items": [], "total": 0}),
+        (
+            AlertPreview,
+            {
+                "capture": "20261118T160000",
+                "title": "Sample",
+                "channel": None,
+                "thumbnail": "sources/ytdlp/maxres.jpg",
+            },
+        ),
     ],
 )
 def test_alert_api_contracts(model, sample):
@@ -754,7 +842,6 @@ def test_hits_and_findings_files_are_lists() -> None:
     [
         ("sources", SourcesConfig),
         ("entities", EntitiesConfig),
-        ("watchlist", WatchlistConfig),
     ],
 )
 def test_config_examples_load(name: str, model: type[BaseModel]) -> None:
@@ -822,7 +909,12 @@ def test_video_review_decision_contract():
 def test_run_analysis_view_contract():
     from h4wk.api.videos import RunAnalysisView
 
-    fields = {"run_id": "r_example", "findings": [], "question_version": "t012/1"}
+    fields = {
+        "run_id": "r_example",
+        "findings": [],
+        "question_version": "t012/1",
+        "finding_keys": [],
+    }
     assert RunAnalysisView.model_validate(fields).run_id == "r_example"
     with pytest.raises(ValidationError) as exc:
         RunAnalysisView.model_validate(fields | {"calls": []})
@@ -854,6 +946,7 @@ def test_run_comparison_side_contract():
             base_version=0,
             model="ai",
             question="q",
+            incomplete=False,
         ),
         "models": ["fixture"],
         "finished_at": "2025-01-01T00:00:00+07:00",
@@ -919,9 +1012,30 @@ def test_add_monitor_channel_contract():
 def test_entity_description():
     entity = {"id": "e_01", "name": "Đối tượng mẫu"}
     assert Entity.model_validate(entity).description is None
+    assert Entity.model_validate({**entity, "kind": "organization"}).kind == "organization"
+    with pytest.raises(ValidationError, match="literal_error"):
+        Entity.model_validate({**entity, "kind": "unknown"})
     assert Entity.model_validate({**entity, "description": "Mô tả mẫu"}).description == "Mô tả mẫu"
     with pytest.raises(ValidationError) as exc:
         Entity.model_validate({**entity, "description": ["Sai kiểu"]})
     assert [(e["loc"], e["type"]) for e in exc.value.errors()] == [
         (("description",), "string_type")
     ]
+
+
+def test_saved_media_rejects_unexpected_analysis_fields():
+    from h4wk.api.videos import SavedMedia
+
+    payload = {
+        "evidence": {
+            "schema_version": "h4wk.media-evidence/1",
+            "video_id": "v1",
+            "capture": "20250101T000000",
+            "run_id": "r_1",
+            "items": [],
+        },
+        "speech_to_text": None,
+    }
+    assert SavedMedia.model_validate(payload).evidence.run_id == "r_1"
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        SavedMedia.model_validate(payload | {"analysis": {}})

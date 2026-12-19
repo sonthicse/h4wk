@@ -283,43 +283,6 @@ def _validate_reply(reply) -> None:
         raise ValueError("Invalid Jev response")
 
 
-def test_connection() -> dict:
-    key = secrets.get("TYPESAFE_API_KEY")
-    if not key:
-        return {"ok": False, "error": "TYPESAFE_API_KEY is not set"}
-    questions = {"is_attack": {"type": "noul", "instructions": "Is this text an attack?"}}
-    started = time.perf_counter()
-    jev_log.take_retries()
-    reply = None
-    status = "ok"
-    try:
-        reply = _call(key, {"text": "Xin chào"}, questions)
-        _validate_reply(reply)
-        score = reply["answers"]["is_attack"]["noul"]
-        if type(score) not in (int, float) or not 0 <= score <= 1:
-            raise ValueError("Invalid Jev answer")
-    except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
-        status = jev_log.error_status(str(error))
-    jev_log.record(
-        video_id=None,
-        capture=None,
-        run_id=None,
-        source_kind="connection_test",
-        images=0,
-        reply=reply if isinstance(reply, dict) else None,
-        kept=False,
-        status=status,
-        retries_429=jev_log.take_retries(),
-    )
-    if status != "ok":
-        return {"ok": False, "error": status}
-    return {
-        "ok": True,
-        "model": reply.get("model"),
-        "latency_ms": round((time.perf_counter() - started) * 1000),
-    }
-
-
 def _location(kind, item_id, text, hits, target, *, segment=None, frame=None):
     location = dict(source_kind=kind, quote=text, triggers=[])
     if kind == "comment":

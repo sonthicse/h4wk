@@ -1,5 +1,7 @@
+import json
 from datetime import UTC, datetime
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, model_validator
 from sqlalchemy import func
@@ -16,17 +18,19 @@ from h4wk.core.types import Contract
 class ProviderSettings(Contract):
     provider: Literal["onejev", "jev"]
     enabled: bool
-    model: str = Field(min_length=1)
     endpoint: str
-    images: bool
 
     @model_validator(mode="after")
     def valid_endpoint(self):
         if self.provider == "onejev":
+            if not self.enabled and not self.endpoint:
+                return self
             try:
                 adapter._local_url(self.endpoint)
             except (ValueError, OSError):
-                raise ValueError("Invalid OneJev endpoint") from None
+                raise ValueError(
+                    "Enter a local or LAN OneJev URL with the exact /v1/systemone path"
+                ) from None
         elif self.endpoint:
             raise ValueError("Jev endpoint must be empty")
         return self
@@ -58,20 +62,35 @@ DEFAULT = AISettings(
     providers=[
         ProviderSettings(
             provider="onejev",
-            enabled=False,
-            model="local",
-            endpoint="http://localhost:8001",
-            images=True,
+            enabled=True,
+            endpoint="http://localhost:8000/v1/systemone",
         ),
-        ProviderSettings(provider="jev", enabled=False, model="model", endpoint="", images=True),
+        ProviderSettings(provider="jev", enabled=False, endpoint=""),
     ]
 )
+
+
+def read_saved(value: str) -> AISettings:
+    """Đổi URL gốc trong cấu hình cũ đã lưu; không áp dụng cho đầu vào API mới."""
+    data = json.loads(value)
+    if isinstance(data, dict) and isinstance(data.get("providers"), list):
+        for provider in data["providers"]:
+            if not isinstance(provider, dict):
+                continue
+            provider.pop("images", None)
+            provider.pop("model", None)
+            endpoint = provider.get("endpoint")
+            if provider.get("provider") == "onejev" and isinstance(endpoint, str) and endpoint:
+                path = urlsplit(endpoint)
+                if path.path in ("", "/") and not path.query and not path.fragment:
+                    provider["endpoint"] = endpoint.rstrip("/") + "/v1/systemone"
+    return AISettings.model_validate(data)
 
 
 def load() -> AISettings:
     with Session(get_engine()) as session:
         row = session.get(AISettingsRow, 1)
-        return AISettings.model_validate_json(row.data) if row else DEFAULT.model_copy(deep=True)
+        return read_saved(row.data) if row else DEFAULT.model_copy(deep=True)
 
 
 def save(value: AISettings) -> None:
@@ -92,6 +111,7 @@ def providers(settings: AISettings | None = None) -> list[adapter.Provider]:
         return [
             adapter.Provider(
                 **p.model_dump(),
+                model="jev-latest",
                 paused=bool(pauses[p.provider] and as_aware(pauses[p.provider].paused_until) > now),
                 secret=secrets.get("TYPESAFE_API_KEY") if p.provider == "jev" else None,
             )

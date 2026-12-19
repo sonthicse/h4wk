@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 
 import pytest
@@ -12,7 +13,7 @@ from h4wk.evidence.catalog import RunCatalog
 from h4wk.evidence.models import Trigger
 from h4wk.evidence.run_view import read_run_evidence
 from h4wk.evidence.writer import CaptureWriter
-from h4wk.media.run import FrameEvidence, RunEvidence
+from h4wk.media.run import FrameEvidence, OcrEvidence, RunEvidence
 from h4wk.media.timeline import Timeline
 from h4wk.monitor.comments import CommentPage, MonitorComments
 
@@ -44,7 +45,7 @@ def start(catalog, run_id):
     return catalog.start_run("v1", "20250101T000000", run_id, "snapshot", "model", "question", {})
 
 
-def publish(catalog, run_id, *, media=False, findings=()):
+def publish(catalog, run_id, *, media=False, findings=(), status="draft"):
     run_dir = catalog.root / "videos/v1/runs" / run_id
     run_dir.mkdir(parents=True)
     evidence = RunEvidence(
@@ -79,10 +80,41 @@ def publish(catalog, run_id, *, media=False, findings=()):
         (run_dir / "frames/01.jpg").write_bytes(f"image {run_id}".encode())
         (run_dir / "proxy_720p.mp4").write_bytes(f"video {run_id}".encode())
         assets = ["frames/01.jpg", "proxy_720p.mp4"]
-    catalog.finish_run(run_id, "draft", [*files, *assets])
+    catalog.finish_run(run_id, status, [*files, *assets])
 
 
-def test_compares_draft_with_current_run(catalog, client):
+def test_video_detail_distinguishes_current_and_latest_runs(catalog, client):
+    path = "/api/video-catalog/v1"
+    assert client.get(path).json()["latest_run"] is None
+    version = start(catalog, "r_01")
+    assert client.get(path).json()["latest_run"]["status"] == "running"
+    publish(catalog, "r_01")
+    assert (
+        client.post(f"{path}/runs/r_01/apply", json={"expected_version": version}).status_code
+        == 204
+    )
+    assert client.get(f"{path}/runs/r_01").json()["analysis"]["finding_keys"] == []
+    start(catalog, "r_02")
+    catalog.finish_run("r_02", "failed", [])
+    state = client.get(f"{path}?run_offset=50").json()
+    assert state["video"]["current_run_id"] == "r_01"
+    assert state["latest_run"]["id"] == "r_02"
+    assert state["latest_run"]["status"] == "failed"
+    assert state["runs"] == []
+    version = start(catalog, "r_03")
+    publish(catalog, "r_03", status="partial")
+    assert client.get(path).json()["latest_run"]["incomplete"] is True
+    response = client.post(f"{path}/runs/r_03/apply", json={"expected_version": version})
+    assert response.status_code == 204
+    assert client.get(path).json()["video"]["current_run_id"] == "r_03"
+    applied = client.get(f"{path}/runs/r_03").json()["run"]
+    assert applied["status"] == "applied" and applied["incomplete"] is True
+    status = client.get("/api/dashboard").json()["video_status"]
+    assert status["no_findings"] == 0 and status["incomplete"] == 1
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_compares_draft_with_current_run(catalog, client, partial):
     def finding(key, severity):
         return AnalysisFinding(
             input=FindingInput(
@@ -108,10 +140,13 @@ def test_compares_draft_with_current_run(catalog, client):
     assert client.get(f"{base}/r_current/comparison").json()["current"] is None
     assert client.post(f"{base}/r_current/apply", json={"expected_version": 0}).status_code == 204
     start(catalog, "r_draft")
+    same = finding("same", "low")
+    same.input.quote = "Chỉ đổi trích dẫn hiển thị"
     publish(
         catalog,
         "r_draft",
-        findings=[finding("shared", "high"), finding("added", "low"), finding("same", "low")],
+        findings=[finding("shared", "high"), finding("added", "low"), same],
+        status="partial" if partial else "draft",
     )
     response = client.get(f"{base}/r_draft/comparison")
     assert response.status_code == 200, response.text
@@ -130,12 +165,16 @@ def test_compares_draft_with_current_run(catalog, client):
         for item in body["changes"]
     ] == [
         (None, "added"),
-        ("removed", None),
+        *([] if partial else [("removed", None)]),
         ("shared", "shared"),
     ]
     assert body["changes"][-1]["before"]["input"]["severity"] == "low"
     assert body["changes"][-1]["after"]["input"]["severity"] == "high"
     assert client.get(f"{base}/r_current/comparison").status_code == 409
+    response = client.post(f"{base}/r_draft/apply", json={"expected_version": 1})
+    assert response.status_code == 204, response.text
+    alert = client.get("/api/alerts/v1").json()
+    assert any(item["finding"]["location"] == "removed" for item in alert["findings"]) is partial
 
 
 def test_opens_draft_from_video_history(catalog, client):
@@ -158,7 +197,7 @@ def test_opens_draft_from_video_history(catalog, client):
 
 
 def test_apply_and_discard_drafts_from_history(catalog, client):
-    for run_id in ("r_apply", "r_stale"):
+    for run_id in ("r_stale", "r_apply"):
         start(catalog, run_id)
         publish(catalog, run_id)
     base = "/api/video-catalog/v1/runs"
@@ -249,3 +288,59 @@ def test_rejects_missing_failed_and_corrupted_evidence(catalog):
     (catalog.root / "videos/v1/runs/r_corrupt/evidence.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="Invalid run file"):
         read_run_evidence(catalog, "v1", "r_corrupt")
+
+
+def test_saved_media_is_visible_when_ai_failed(catalog, client):
+    from h4wk.evidence.writer import sha256_file
+
+    start(catalog, "r_media")
+    run_dir = catalog.root / "videos/v1/runs/r_media"
+    run_dir.mkdir(parents=True)
+    (run_dir / "transcripts").mkdir()
+    evidence = RunEvidence(
+        schema_version="h4wk.media-evidence/1",
+        video_id="v1",
+        capture="20250101T000000",
+        run_id="r_media",
+        items=[
+            OcrEvidence(
+                id="ocr:sample",
+                frame="sample.jpg",
+                start=1,
+                text="Chữ mẫu",
+                bbox=(0, 0, 1, 1),
+                score=0.9,
+            )
+        ],
+    )
+    files = {
+        "evidence.json": evidence.model_dump_json().encode(),
+        "transcripts/stt.vi.json": (
+            b'{"kind":"stt","lang":"vi","segments":[{"start":1,"end":2,"text":"sample"}]}'
+        ),
+        "sample.jpg": b"sample frame",
+    }
+    for name, content in files.items():
+        (run_dir / name).write_bytes(content)
+    (run_dir / ".media-files.json").write_text(
+        json.dumps(
+            {
+                name: {"sha256": sha256_file(run_dir / name), "bytes": len(data)}
+                for name, data in files.items()
+            }
+        ),
+        encoding="utf-8",
+    )
+    catalog.finish_run("r_media", "failed", [])
+    start(catalog, "r_newer_without_media")
+    base = "/api/video-catalog/v1"
+    assert client.get(f"{base}/runs/r_media").status_code == 409
+    response = client.get(f"{base}/media-evidence")
+    assert response.status_code == 200
+    assert response.json()["evidence"]["run_id"] == "r_media"
+    assert response.json()["speech_to_text"]["segments"][0]["text"] == "sample"
+    assert response.json()["evidence"]["items"][0]["text"] == "Chữ mẫu"
+    image = f"{base}/runs/r_media/image?evidence_id=ocr:sample"
+    assert client.get(image).content == b"sample frame"
+    (run_dir / "sample.jpg").write_bytes(b"corrupt")
+    assert client.get(image).status_code == 409

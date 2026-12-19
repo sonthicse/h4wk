@@ -85,13 +85,16 @@ def apply_result(
         raise ValueError("Analysis result run mismatch")
     findings = []
     for item in result.findings:
-        finding = item.input
+        finding = item.input.model_copy(update={"run_id": run_id})
         if finding.source_kind == "comment":
             quote = next(
                 (ref.quote for ref in item.evidence if ref.id == f"comment:{finding.source_id}"),
                 None,
             )
-            finding = finding.model_copy(update={"quote": quote})
+            ref = service.CommentRef(
+                video_id=video_id, comment_id=finding.source_id, version=run_id, kind="run"
+            )
+            finding = finding.model_copy(update={"quote": quote, "comment_ref": ref})
         findings.append(finding)
 
     def apply_alert(conn, actual_video, alert_version, *, complete):

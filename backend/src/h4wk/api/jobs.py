@@ -1,6 +1,5 @@
 import fcntl
 import hashlib
-import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -8,11 +7,10 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import delete, func
+from sqlalchemy import column, delete, func, inspect, table
 from sqlalchemy.dialects.sqlite import insert
 from sqlmodel import Field, Session, SQLModel, select
 
-from h4wk.analysis.models import Finding
 from h4wk.api.deps import current_actor
 from h4wk.collectors.models import CollectLevel
 from h4wk.collectors.targets import TargetKind, parse_target
@@ -20,7 +18,6 @@ from h4wk.core import audit
 from h4wk.core.db import JobRow, as_aware, get_session
 from h4wk.core.ids import new_ulid
 from h4wk.core.types import Contract
-from h4wk.evidence.models import Manifest
 from h4wk.jobs import journal, pipeline
 
 router = APIRouter(tags=["jobs"])
@@ -65,9 +62,8 @@ def _finish_playlist_attempt(actor: str, playlist_id: str, collection_id: str) -
         session.commit()
 
 
-class CollectBody(BaseModel):
+class CollectBody(Contract):
     url: str
-    level: CollectLevel = CollectLevel.FULL
     force: bool = False
 
 
@@ -82,6 +78,8 @@ class Job(BaseModel):
     progress: int
     capture: str | None
     run_id: str | None
+    operation: str | None = None
+    analysis_job_id: str | None = None
     error: str | None
     created_at: datetime
     updated_at: datetime
@@ -158,19 +156,23 @@ def _collect_target(body, actor, target, idempotency_key, reject):
     else:
         raise reject(
             400,
-            f"collecting a {target.kind} is not supported here; add the channel to the watchlist",
+            f"collecting a {target.kind} is not supported here; add the channel to Monitor",
         )
     jobs = []
     for url, video_id in videos:
         if collection_id:
             job = pipeline.create_job(
-                url, video_id, body.level, body.force, actor, collection_id=collection_id
+                url, video_id, CollectLevel.FULL, body.force, actor, collection_id=collection_id
             )
             if pipeline.dispatch_playlist_job(collection_id, video_id, job.id):
-                audit.log(actor, "job.create", job.id, {"url": url, "level": body.level, **extra})
+                audit.log(
+                    actor, "job.create", job.id, {"url": url, "level": CollectLevel.FULL, **extra}
+                )
         else:
-            job = pipeline.create_job(url, video_id, body.level, body.force, actor)
-            audit.log(actor, "job.create", job.id, {"url": url, "level": body.level, **extra})
+            job = pipeline.create_job(url, video_id, CollectLevel.FULL, body.force, actor)
+            audit.log(
+                actor, "job.create", job.id, {"url": url, "level": CollectLevel.FULL, **extra}
+            )
             pipeline.start(job.id)
         with Session(pipeline.get_engine()) as s:
             row = s.get(JobRow, job.id)
@@ -181,48 +183,18 @@ def _collect_target(body, actor, target, idempotency_key, reject):
     return jobs
 
 
-class ReanalyzeBody(BaseModel):
-    video_ids: list[str] | None = None
-
-
-@router.post("/api/reanalyze", status_code=status.HTTP_202_ACCEPTED)
-def reanalyze(body: ReanalyzeBody, actor: ActorDep, session: SessionDep) -> list[Job]:
-    root = pipeline.data_dir() / "videos"
-    ids = body.video_ids
-    if ids is None:
-        ids = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
-    jobs = []
-    for video_id in ids:
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", video_id):
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"invalid video id: {video_id}")
-        cap = pipeline.prepared_capture(video_id)
-        if cap is None:
-            if body.video_ids is not None:
-                error = {"error": "no prepared capture"}
-                audit.log(actor, "job.reanalyze", video_id, error, status="error")
-                raise HTTPException(
-                    status.HTTP_409_CONFLICT, f"video {video_id} has no processed capture yet"
-                )
-            continue
-        manifest = (root / video_id / "captures" / cap / "manifest.json").read_bytes()
-        level = Manifest.model_validate_json(manifest).level
-        job = pipeline.create_reanalyze_job(video_id, cap, level, actor)
-        audit.log(actor, "job.reanalyze", job.id, {"video_id": video_id, "capture": cap})
-        row = session.get(JobRow, job.id)
-        assert row is not None
-        session.refresh(row)
-        jobs.append(Job.of(row))
-    return jobs
-
-
 @router.get("/api/jobs")
 def list_jobs(session: SessionDep) -> list[Job]:
     q = select(JobRow).order_by(JobRow.created_at.desc())  # type: ignore[union-attr]
     return [Job.of(r) for r in session.exec(q).all()]
 
 
+class JobListItem(Job, Contract):
+    video_title: str | None = None
+
+
 class JobPage(Contract):
-    items: list[Job]
+    items: list[JobListItem]
     total: Annotated[int, Field(ge=0)]
 
 
@@ -245,7 +217,24 @@ def list_jobs_page(
         .offset(offset)
         .limit(limit)
     )
-    return JobPage(items=[Job.of(row) for row in session.exec(query).all()], total=total)
+    rows = session.exec(query).all()
+    titles = {}
+    if rows and inspect(session.connection()).has_table("catalog_videos"):
+        videos = table("catalog_videos", column("id"), column("title"))
+        titles = dict(
+            session.execute(
+                select(videos.c.id, videos.c.title).where(
+                    videos.c.id.in_({row.video_id for row in rows})
+                )
+            ).all()
+        )
+    return JobPage(
+        items=[
+            JobListItem(**Job.of(row).model_dump(), video_title=titles.get(row.video_id))
+            for row in rows
+        ],
+        total=total,
+    )
 
 
 @router.get("/api/jobs/{job_id}")
@@ -276,8 +265,3 @@ def get_job_events(
     )
     items = [journal.JobStepEvent.model_validate(row) for row in rows[:limit]]
     return JobEventPage(items=items, next_before_id=items[-1].id if len(rows) > limit else None)
-
-
-@router.get("/api/findings")
-def findings(latest_only: bool = False) -> list[Finding]:
-    return pipeline.latest_findings(latest_only)

@@ -1,15 +1,10 @@
 import { api, type Schemas } from '@/api/client'
 
 export type Job = Schemas['Job']
-export type CollectLevel = Schemas['CollectLevel']
 export type JobScope = 'active' | 'history' | 'all'
 
-export function collect(url: string, level: CollectLevel, force = false): Promise<Job[]> {
-  return api('/api/collect', { method: 'POST', body: { url, level, force } })
-}
-
-export function reanalyze(videoIds?: string[]): Promise<Job[]> {
-  return api('/api/reanalyze', { method: 'POST', body: { video_ids: videoIds ?? null } })
+export function collect(url: string, force = false): Promise<Job[]> {
+  return api('/api/collect', { method: 'POST', body: { url, force } })
 }
 
 export function listJobsPage(scope: JobScope, offset: number) {

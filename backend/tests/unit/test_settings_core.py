@@ -26,25 +26,6 @@ def test_save_and_load_sources(config_dir: Path, data_dir: Path) -> None:
     assert path.read_text(encoding="utf-8") == "[sources.ytdlp]\nenabled = false\n"
 
 
-def test_consumers_use_sqlite_not_toml(config_dir: Path, data_dir: Path) -> None:
-    from h4wk.collectors.providers.ytdlp import from_config
-    from h4wk.watchlist.service import _settings
-
-    (config_dir / "sources.toml").write_text(
-        '[sources.ytdlp]\ncookies_file = "old"\n[watchlist]\ninitial_videos = 99\n',
-        encoding="utf-8",
-    )
-    cfg = SourcesConfig.model_validate(
-        {
-            "sources": {"ytdlp": {"cookies_file": "new"}},
-            "watchlist": {"initial_videos": 3},
-        }
-    )
-    settings.save_sources(cfg)
-    assert from_config().cookies_file == "new"
-    assert _settings().initial_videos == 3
-
-
 def test_secrets_file_is_0600_and_wins_over_env(data_dir: Path, dotenv) -> None:
     dotenv["YOUTUBE_API_KEY"] = "from-env-1234567890"
     assert secrets.info("YOUTUBE_API_KEY").origin == "env"
@@ -71,3 +52,18 @@ def test_new_column_is_added_to_old_index(data_dir: Path) -> None:
         for r in sqlite3.connect(data_dir / "index.db").execute("PRAGMA table_info(source_state)")
     }
     assert {"last_error", "last_error_at", "suspended_until"} <= cols
+
+
+def test_concurrent_key_writes_keep_all_values(data_dir):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    start = Barrier(8)
+
+    def put(i):
+        start.wait(timeout=5)
+        secrets.put(f"FIXTURE_{i}", str(i))
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(put, range(8)))
+    assert secrets._load() == {f"FIXTURE_{i}": str(i) for i in range(8)}

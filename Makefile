@@ -4,7 +4,7 @@ SHELL := /bin/bash
 run:
 	@test -f .env || { printf '%s\n' 'Create .env from .env.example and set USERNAME and PASSWORD.'; exit 1; }
 	@set -eu; \
-	(cd backend && exec .venv/bin/python -m uvicorn h4wk.api.app:app) & api=$$!; \
+	(cd backend && exec .venv/bin/python -m uvicorn h4wk.api.app:app --port 8001) & api=$$!; \
 	(cd web && exec node_modules/.bin/vite) & web=$$!; \
 	trap 'kill "$$api" "$$web" 2>/dev/null || :; wait' EXIT; \
 	trap 'exit 130' INT TERM HUP; \

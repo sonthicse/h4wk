@@ -12,7 +12,6 @@ huey_gpu = SqliteHuey("h4wk-gpu", filename=str(_root / "queue_gpu.db"))
 
 from h4wk.jobs import pipeline  # noqa: E402, F401
 from h4wk.monitor import tasks as monitor_tasks  # noqa: E402, F401
-from h4wk.watchlist import tasks  # noqa: E402, F401
 
 _log = logging.getLogger(__name__)
 
@@ -37,12 +36,6 @@ def _recover(queue: str) -> None:
 @huey.on_startup()
 def _recover_default() -> None:
     _recover("default")
-    from h4wk.jobs import lanes
-
-    try:
-        lanes.fill_all()
-    except Exception:
-        _log.exception("Không đưa được job chờ của watchlist vào hàng đợi")
 
 
 @huey_gpu.on_startup()

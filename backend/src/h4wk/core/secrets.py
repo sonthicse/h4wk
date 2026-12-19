@@ -1,5 +1,9 @@
+import fcntl
 import json
 import os
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Literal
 
 from pydantic import BaseModel
@@ -25,15 +29,29 @@ def _load() -> dict[str, str]:
         return {}
 
 
-def _save(values: dict[str, str]) -> None:
+@contextmanager
+def _write_lock():
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(values, f, indent=2)
-    os.chmod(tmp, 0o600)
-    tmp.replace(path)
+    fd = os.open(path.with_suffix(".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def _save(values: dict[str, str]) -> None:
+    path = _path()
+    with NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, prefix=".secrets-", delete=False
+    ) as stream:
+        tmp = Path(stream.name)
+        try:
+            json.dump(values, stream, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def all_keys() -> dict[str, str]:
@@ -45,17 +63,19 @@ def get(name: str) -> str | None:
 
 
 def put(name: str, value: str) -> None:
-    values = _load()
-    values[name] = value
-    _save(values)
+    with _write_lock():
+        values = _load()
+        values[name] = value
+        _save(values)
 
 
 def delete(name: str) -> bool:
-    values = _load()
-    if values.pop(name, None) is None:
-        return False
-    _save(values)
-    return True
+    with _write_lock():
+        values = _load()
+        if values.pop(name, None) is None:
+            return False
+        _save(values)
+        return True
 
 
 def mask(value: str) -> str:

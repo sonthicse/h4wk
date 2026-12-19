@@ -4,7 +4,15 @@ import { createServer } from 'vite'
 const root = new URL('.', import.meta.url).pathname
 const server = await createServer({ root, cacheDir: `${root}node_modules/.vite`, configFile: `${root}vite.config.ts`, server: { middlewareMode: true }, appType: 'custom' })
 try {
-  const { applyCatalogRun, compareCatalogRun, discardCatalogRun, getCatalogRun, getVideoCatalog, reanalyzeCapture, runImageUrl, runMediaUrl } = await server.ssrLoadModule('/src/api/videos.ts')
+  const { applyCatalogRun, compareCatalogRun, discardCatalogRun, getCatalogRun, getSavedMedia, getVideoCatalog, listTranscripts, mediaUrl, reanalyzeCapture, runImageUrl, runMediaUrl } = await server.ssrLoadModule('/src/api/videos.ts')
+  const playbackCapture = '20250101T000000'
+  const capturePath = `/api/videos/test%2Fid/media?capture=${playbackCapture}`
+  assert.equal(mediaUrl('test/id', playbackCapture), capturePath)
+  globalThis.fetch = async (url) => {
+    assert.equal(url, capturePath.replace('/media?', '/transcripts?'))
+    return Response.json([])
+  }
+  assert.deepEqual(await listTranscripts('test/id', playbackCapture), [])
   const fixture = { video: { id: 'test/id', title: 'Test', channel_id: null, published_at: null, current_run_id: null, version: 1 }, captures: [], runs: [] }
   globalThis.fetch = async (url) => {
     assert.equal(url, '/api/video-catalog/test%2Fid?capture_offset=50&run_offset=100&limit=50')
@@ -23,6 +31,12 @@ try {
     return Response.json(draft)
   }
   assert.deepEqual(await getCatalogRun('test/id', 'r_draft', signal), draft)
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/api/video-catalog/test%2Fid/media-evidence')
+    assert.equal(options.signal, signal)
+    return Response.json(null)
+  }
+  assert.equal(await getSavedMedia('test/id', signal), null)
   globalThis.fetch = async () => Response.json({ detail: 'Run evidence is unavailable' }, { status: 409 })
   await assert.rejects(getCatalogRun('test/id', 'r_draft'), /Run evidence is unavailable/)
   assert.equal(runMediaUrl('test/id', 'r_two'), '/api/video-catalog/test%2Fid/runs/r_two/media')

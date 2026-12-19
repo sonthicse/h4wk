@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse
@@ -9,24 +9,27 @@ from h4wk.api.deps import current_actor
 from h4wk.core import audit, entities
 from h4wk.core.db import get_session
 from h4wk.core.entities import RefKind
+from h4wk.core.types import Contract
 
 router = APIRouter(prefix="/api/entities", tags=["entities"])
 SessionDep = Annotated[Session, Depends(get_session)]
 ActorDep = Annotated[str, Depends(current_actor)]
 
 
-class EntityCreate(BaseModel):
+class EntityCreate(Contract):
     name: str = Field(min_length=1)
     aliases: list[str] = []
     abbreviations: list[str] = []
     description: str | None = None
+    kind: Literal["person", "organization"] | None = None
 
 
-class EntityUpdate(BaseModel):
+class EntityUpdate(Contract):
     name: str | None = Field(default=None, min_length=1)
     aliases: list[str] | None = None
     abbreviations: list[str] | None = None
     description: str | None = None
+    kind: Literal["person", "organization"] | None = None
 
 
 def _blank_to_none(fields: dict) -> dict:
@@ -75,7 +78,7 @@ def update_entity(
     fields = {
         k: v
         for k, v in body.model_dump(exclude_unset=True).items()
-        if v is not None or k == "description"
+        if v is not None or k in ("description", "kind")
     }
     fields = _blank_to_none(fields)
     try:

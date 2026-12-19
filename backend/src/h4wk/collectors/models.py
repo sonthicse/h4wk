@@ -41,6 +41,7 @@ class Video(Contract):
     like_count: NonNegInt | None = None
     comment_count: NonNegInt | None = None
     dislike_count: NonNegInt | None = None
+    share_count: NonNegInt | None = None
     availability: str | None = None
     is_live: bool = False
 

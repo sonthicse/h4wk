@@ -10,8 +10,7 @@ from sqlmodel import Session
 from h4wk.collectors.base import Health
 from h4wk.collectors.models import Cap
 from h4wk.collectors.orchestrator import Orchestrator
-from h4wk.collectors.providers import supadata
-from h4wk.collectors.providers.supadata import CreditUsage, SupadataCollector
+from h4wk.collectors.providers.supadata import SupadataCollector
 from h4wk.collectors.providers.youtube_api import YouTubeApiCollector
 from h4wk.core.db import SourceStateRow, get_engine
 from h4wk.core.types import VN_TZ
@@ -39,7 +38,6 @@ def test_no_response_contains_full_secret(
         client.get("/api/settings/jev"),
         client.put("/api/settings/sources", json={}),
         client.post("/api/settings/sources/youtube_api/test"),
-        client.get("/api/events"),
         client.get("/openapi.json"),
     ]
     for r in bodies:
@@ -54,32 +52,9 @@ def test_no_response_contains_full_secret(
     assert YT_KEY not in log and AI_KEY not in log
 
 
-def test_sources_show_youtube_quota_usage(client: TestClient, cfg) -> None:
-    sources = {s["name"]: s for s in client.get("/api/settings/sources").json()["sources"]}
-    yt = sources["youtube_api"]
-    assert yt["implemented"] is True
-    usage = yt["usage"]
-    assert {k: usage[k] for k in ("used", "limit", "period")} == {
-        "used": 0,
-        "limit": 10000,
-        "period": "day",
-    }
-    assert usage["resets_at"].endswith("+07:00")
-    assert sources["ytdlp"]["usage"] is None
-
-
-def test_sources_show_supadata_credits(
-    client: TestClient, cfg, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(supadata, "credits_usage", lambda: CreditUsage(37, 100, "Free"))
-    sources = {s["name"]: s for s in client.get("/api/settings/sources").json()["sources"]}
-    assert sources["supadata"]["implemented"] is True
-    assert sources["supadata"]["usage"] == {
-        "used": 37,
-        "limit": 100,
-        "period": "month",
-        "resets_at": None,
-    }
+def test_source_settings_no_longer_report_usage(client: TestClient, cfg) -> None:
+    sources = client.get("/api/settings/sources").json()["sources"]
+    assert sources and all("usage" not in source for source in sources)
 
 
 def test_priority_change_is_used_by_next_job(client: TestClient, cfg) -> None:
@@ -125,6 +100,16 @@ def test_source_tests(client: TestClient, cfg, monkeypatch: pytest.MonkeyPatch) 
     assert client.put("/api/settings/sources/ytdlp/key", json={"value": "x"}).status_code == 400
 
 
+def test_source_test_does_not_echo_exception_credentials(client, cfg, monkeypatch):
+    def fail(self):
+        raise RuntimeError("https://example.invalid/?token=fixture-secret")
+
+    monkeypatch.setattr(SupadataCollector, "health_check", fail)
+    response = client.post("/api/settings/sources/supadata/test")
+    assert response.json()["detail"] == "Source connection test failed"
+    assert "fixture-secret" not in response.text
+
+
 def test_ai_routes(client: TestClient, cfg) -> None:
     response = client.get("/api/settings/ai")
     assert response.status_code == 200
@@ -145,14 +130,3 @@ def test_jev_key_lifecycle(client: TestClient, dotenv) -> None:
     assert result.json()["origin"] == "settings"
     assert client.get("/api/settings/jev").json() == {"key": result.json()}
     assert client.delete("/api/settings/jev/key").json()["set"] is False
-
-
-def test_watchlist_settings_roundtrip(client, config_dir) -> None:
-    got = client.get("/api/settings/watchlist").json()
-    assert got["threads_per_channel"] == 1 and got["initial_videos"] == 10
-    r = client.put("/api/settings/watchlist", json={"threads_per_channel": 3, "initial_videos": 20})
-    assert r.status_code == 200, r.text
-    assert r.json()["threads_per_channel"] == 3 and r.json()["initial_videos"] == 20
-    assert not (config_dir / "sources.toml").exists()
-    assert client.get("/api/settings/watchlist").json()["threads_per_channel"] == 3
-    assert client.put("/api/settings/watchlist", json={"threads_per_channel": 0}).status_code == 422

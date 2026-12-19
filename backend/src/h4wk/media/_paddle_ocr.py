@@ -1,6 +1,13 @@
 # /// script
 # requires-python = ">=3.12,<3.13"
-# dependencies = ["paddleocr==3.4.1", "paddlepaddle==3.3.1", "huggingface-hub==2.4.0"]
+# dependencies = [
+#     "paddleocr==3.4.1",
+#     """paddlepaddle-gpu @ https://paddle-whl.cdn.bcebos.com/stable/cu126/\
+#     paddlepaddle-gpu/paddlepaddle_gpu-3.3.1-cp312-cp312-linux_x86_64.whl\
+#     #sha256=b1500120002c2bf4542c841e25296cf10c52e0d395053aa395f79bd9c0303cce\
+#      ; sys_platform == 'linux' and platform_machine == 'x86_64'""",
+#     "huggingface-hub==2.4.0",
+# ]
 # ///
 import json
 import sys
@@ -23,8 +30,7 @@ def main() -> None:
     from paddleocr import PaddleOCR
 
     model = PaddleOCR(
-        device="cpu",
-        cpu_threads=2,
+        device="gpu:0",
         enable_mkldnn=False,
         use_doc_orientation_classify=False,
         use_doc_unwarping=False,

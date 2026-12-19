@@ -1,14 +1,12 @@
 import { Highlight, HighlightItem } from '@animate-ui/react/primitives/effects/highlight'
 import { useQuery } from '@tanstack/react-query'
 import {
-  EyeIcon,
   FlagIcon,
   LayoutDashboardIcon,
   ListChecksIcon,
   RadarIcon,
   SettingsIcon,
   UsersIcon,
-  VideoIcon,
 } from 'lucide-react'
 import { NavLink, useLocation } from 'react-router'
 import { getHealth } from '@/api/health'
@@ -28,11 +26,7 @@ const nav = [
   { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboardIcon },
   { path: '/alerts', label: 'Alerts', icon: FlagIcon },
   { path: '/jobs', label: 'Jobs', icon: ListChecksIcon },
-  { path: '/videos', label: 'Videos', icon: VideoIcon },
-  { path: '/findings', label: 'Findings', icon: FlagIcon },
-  { path: '/review', label: 'Review queue', icon: ListChecksIcon },
   { path: '/monitor', label: 'Monitor', icon: RadarIcon },
-  { path: '/watchlist', label: 'Watchlist', icon: EyeIcon },
   { path: '/entities', label: 'Entities', icon: UsersIcon },
 ]
 
@@ -69,7 +63,7 @@ function ApiStatus() {
   let label = 'Connecting to API…'
   let dot = 'bg-muted-foreground'
   if (error) {
-    label = 'API unreachable'
+    label = error.message.startsWith('Background worker stopped:') ? error.message : 'API unreachable'
     dot = 'bg-destructive'
   } else if (!isPending) {
     label = 'API connected'

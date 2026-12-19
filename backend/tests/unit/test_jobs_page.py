@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlmodel import Session
 
 from h4wk.core.db import JobRow, get_engine
@@ -46,6 +47,12 @@ def test_jobs_page_filters_and_paginates(client: TestClient) -> None:
     assert page(scope="active", offset=3) == ([], 3)
     assert page(offset=2**63) == ([], 6)
     assert len(client.get("/api/jobs").json()) == 6
+    assert client.get("/api/jobs/page").json()["items"][0].get("video_title") is None
+    with get_engine().begin() as conn:
+        conn.execute(text("CREATE TABLE catalog_videos (id TEXT PRIMARY KEY, title TEXT NOT NULL)"))
+        conn.execute(text("INSERT INTO catalog_videos VALUES ('video', 'Saved video title')"))
+    items = client.get("/api/jobs/page?limit=2").json()["items"]
+    assert [item["video_title"] for item in items] == ["Saved video title"] * 2
 
 
 def test_job_events_filters_and_paginates(client: TestClient) -> None:

@@ -40,7 +40,7 @@ def _captures(data_dir: Path) -> list[str]:
 
 
 def _post(client: TestClient) -> None:
-    r = client.post("/api/collect", json={"url": VIDEO, "level": "text"})
+    r = client.post("/api/collect", json={"url": VIDEO})
     assert r.status_code == 202, r.text
 
 
@@ -70,6 +70,28 @@ def test_stopped_between_collect_and_media(
     assert len(fetched) == calls and _captures(data_dir) == captures
 
 
+def test_recollect_recovers_separate_analyze_without_fetching_again(client, data_dir, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(pipeline, "media", lambda job_id: None)
+        response = client.post("/api/collect", json={"url": VIDEO, "force": True})
+    assert response.status_code == 202
+    parent = response.json()[0]
+    child = parent["analysis_job_id"]
+    assert parent["status"] == "done" and parent["step"] == "collect"
+    captures = _captures(data_dir)
+    monkeypatch.setattr(
+        pipeline.Orchestrator, "from_config", lambda **_: pytest.fail("Đã thu xong")
+    )
+    assert recovery.recover("gpu") == [child]
+    assert _captures(data_dir) == captures
+    fresh = client.get(f"/api/jobs/{child}").json()
+    assert (fresh["status"], fresh["step"], fresh["capture"]) == (
+        "done",
+        "analyze",
+        parent["capture"],
+    )
+
+
 def test_stopped_inside_media(
     client: TestClient, data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -80,7 +102,7 @@ def test_stopped_inside_media(
         m.setattr(ocr, "process_ocr", boom)
         _post(client)
     job = _only_job()
-    assert (job.status, job.step) == ("running", "ocr")
+    assert (job.status, job.step) == ("running", "media")
     captures = _captures(data_dir)
     assert recovery.recover("default") == []
     assert recovery.recover("gpu") == [job.id]
@@ -88,9 +110,12 @@ def test_stopped_inside_media(
     assert _captures(data_dir) == captures and len(captures) == 1
 
 
-def test_stopped_after_media_resumes_at_analyze(client: TestClient) -> None:
+def test_stopped_after_media_resumes_at_analyze(client: TestClient, data_dir: Path) -> None:
     _post(client)
     job = _only_job()
+    catalog = pipeline.RunCatalog(get_engine(), data_dir)
+    before = catalog.get_video(job.video_id)
+    assert before["current_run_id"] == job.run_id
     with Session(get_engine()) as s:
         row = s.get(JobRow, job.id)
         assert row is not None
@@ -101,6 +126,7 @@ def test_stopped_after_media_resumes_at_analyze(client: TestClient) -> None:
     assert recovery.recover("gpu") == []
     assert recovery.recover("default") == [job.id]
     assert _job(job.id).status == "done"
+    assert catalog.get_video(job.video_id) == before
 
 
 def test_recover_does_not_enqueue_twice_and_audits(
@@ -137,7 +163,8 @@ def test_duplicate_playlist_delivery_and_live_recovery(
 ) -> None:
     entered, release = Event(), Event()
     calls = []
-    job = pipeline.create_job(VIDEO, "h4wkDemo001", "text", True, "user:test", collection_id="c1")
+    job = pipeline.create_job(VIDEO, "h4wkDemo001", "text", False, "user:test", collection_id="c1")
+    monkeypatch.setattr(pipeline.RunCatalog, "register_capture", lambda *_: None)
 
     def recent(_job):
         calls.append(1)
@@ -169,39 +196,11 @@ def test_terminal_jobs_ignore_all_deliveries(
 ) -> None:
     job = pipeline.create_job(VIDEO, "h4wkDemo001", "text", True, "user:test")
     pipeline._update(job.id, status=status, step="analyze")
-    monkeypatch.setattr(pipeline, "analyze_capture", lambda *a, **kw: pytest.fail("analyzed"))
+    monkeypatch.setattr(pipeline, "_analyze_v2", lambda *a, **kw: pytest.fail("analyzed"))
     pipeline.collect.call_local(job.id)
     pipeline.media.call_local(job.id)
     pipeline.analyze.call_local(job.id)
     assert (_job(job.id).status, _job(job.id).step) == (status, "analyze")
-
-
-def test_reanalyze_recovery_preserves_operation_and_ignores_wrong_delivery(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pending = []
-    reanalyze = pipeline.reanalyze
-    monkeypatch.setattr(pipeline, "reanalyze", pending.append)
-    job = pipeline.create_reanalyze_job("h4wkDemo001", "20261118T160000", "text", "user:test")
-    assert pending == [job.id]
-    row = _job(job.id)
-    assert (row.operation, row.step, row.capture) == ("reanalyze", "analyze", "20261118T160000")
-    pipeline.analyze.call_local(job.id)
-    assert _job(job.id).status == "queued"
-    pipeline._update(job.id, status="running")
-    pending.clear()
-    assert recovery.recover("default") == [job.id]
-    assert pending == [job.id]
-    calls = []
-    monkeypatch.setattr(
-        pipeline,
-        "analyze_capture",
-        lambda *a, **kw: calls.append(kw["reject_quota"]) or ("r1", [], None),
-    )
-    reanalyze.call_local(job.id)
-    reanalyze.call_local(job.id)
-    assert calls == [True]
-    assert _job(job.id).status == "done"
 
 
 def test_legacy_job_schema_keeps_existing_rows(tmp_path: Path) -> None:
@@ -227,23 +226,6 @@ def test_unknown_operation_is_skipped_without_blocking_new_jobs(
     assert pending == [new.id]
     assert _job(old.id).operation is None and _job(old.id).status == "queued"
     assert "Skipping unfinished job with unknown operation" in caplog.text
-
-
-def test_unknown_watchlist_job_does_not_block_lane(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from h4wk.jobs import lanes
-
-    trigger = "system:watchlist:test"
-    old = pipeline.create_job(VIDEO, "h4wkDemo001", "text", False, trigger)
-    pipeline._update(old.id, operation=None)
-    new = pipeline.create_job(VIDEO, "h4wkDemo001", "text", False, trigger)
-    pipeline._update(new.id, status="waiting")
-    pending = []
-    monkeypatch.setattr(lanes, "threads_per_channel", lambda: 1)
-    monkeypatch.setattr(pipeline, "start", pending.append)
-    assert lanes.fill(trigger) == [new.id]
-    assert pending == [new.id]
 
 
 def test_startup_hook_recovers_once_per_process(monkeypatch: pytest.MonkeyPatch) -> None:
